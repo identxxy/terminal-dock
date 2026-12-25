@@ -5,7 +5,7 @@ A local web app that drives terminals from a browser: an iPad, a phone or anothe
 - `kitty`: the terminal is a GUI kitty window, so everything the browser does is also visible on that machine's physical display.
 - `tmux`: a headless tmux server, with nothing on any display. This is the backend for GPU servers and other machines without a GUI.
 
-Current release: `v1.3.1`. Repository: <https://github.com/identxxy/terminal-dock> (the old `kitty-remote-deck` URL redirects). Browser-storage keys, `KRD_*` environment variables and the `krd_` token prefix keep their pre-1.0 names so existing settings and device tokens carry over.
+Current release: `v1.3.2`. Repository: <https://github.com/identxxy/terminal-dock> (the old `kitty-remote-deck` URL redirects). Browser-storage keys, `KRD_*` environment variables and the `krd_` token prefix keep their pre-1.0 names so existing settings and device tokens carry over.
 
 ## What It Does
 
@@ -189,7 +189,7 @@ See [docs/url-preview-proxy.md](docs/url-preview-proxy.md) for the proxy flow, s
 - `data/` is ignored by Git. It may contain device-token hashes, connection targets, host aliases, socket paths, and local notes.
 - Raw device tokens are printed once by `scripts/auth-admin.js` and are never meant to be committed.
 - Keep `server.js` bound to `127.0.0.1` unless you are putting an authenticated reverse proxy or tunnel in front of it.
-- `KRD_TRUSTED_PORT` (off by default) opens a second listener on `127.0.0.1` for `tailscale serve`: a request there that carries `Tailscale-User-Login` needs no device token, so everyone your tailnet lets reach that address controls the terminals. Requests from other sites' pages do not get this login. Point only `tailscale serve` at the port, never a public tunnel or `tailscale funnel`: any other client could set the header itself.
+- `KRD_TRUSTED_PORT` (off by default) opens a second listener on `127.0.0.1` for `tailscale serve`: a request there that carries `Tailscale-User-Login` needs no device token, so everyone your tailnet lets reach that address controls the terminals. Only requests a browser marks as the dock's own (`Sec-Fetch-Site`) get this login; other sites' pages, `curl` and browsers without that header (Safari before 16.4) need a device token. Point only `tailscale serve` at the port, never a public tunnel or `tailscale funnel`: any other client could set the header itself.
 - Treat every authenticated browser session as equivalent to local keyboard control of the selected kitty pane.
 - Public documentation uses generic hostnames and paths. Put machine-specific details in ignored local data or private deployment notes.
 

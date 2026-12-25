@@ -75,7 +75,9 @@ test("public routes answer without a session; everything else needs the cookie",
     const denied = await fetch(`${base}/api/targets`);
     assert.equal(denied.status, 401);
     assert.equal((await fetch(`${base}/api/nope`)).status, 404);
-    assert.equal((await fetch(`${base}/`)).headers.get("content-type"), "text/html; charset=utf-8");
+    const shell = await fetch(`${base}/`);
+    assert.equal(shell.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(shell.headers.get("content-security-policy"), "frame-ancestors 'none'");
   });
 });
 
@@ -302,12 +304,12 @@ test("the tailnet login skips the device token only on the trusted port and only
     const trusted = `http://127.0.0.1:${trustedPort}`;
     const login = { "Tailscale-User-Login": "me@example.com" };
     const status = async (root, headers) => (await fetch(`${root}/api/targets`, { headers })).status;
-    assert.equal(await status(trusted, login), 200);
-    assert.equal(await status(trusted, { ...login, Origin: trusted }), 200);
     assert.equal(await status(trusted, { ...login, "Sec-Fetch-Site": "same-origin" }), 200);
-    assert.equal(await status(trusted, {}), 401);
-    assert.equal(await status(base, login), 401);
-    for (const headers of [{ Origin: "https://evil.example" }, { Origin: "null" }, { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }]) {
+    assert.equal(await status(trusted, { ...login, "Sec-Fetch-Site": "none" }), 200);
+    assert.equal(await status(trusted, { "Sec-Fetch-Site": "same-origin" }), 401);
+    assert.equal(await status(base, { ...login, "Sec-Fetch-Site": "same-origin" }), 401);
+    // No Sec-Fetch-Site: not a browser, for example the helper following a redirect.
+    for (const headers of [{}, { Origin: trusted }, { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }]) {
       assert.equal(await status(trusted, { ...login, ...headers }), 401, JSON.stringify(headers));
       const sent = await fetch(`${trusted}/api/send-text`, {
         method: "POST",

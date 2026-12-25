@@ -29,6 +29,9 @@ function sendStaticBuffer(request, response, file, contentType) {
   const headers = {
     "Content-Type": contentType,
     "Cache-Control": "no-cache",
+    // No page may frame the dock: on the tailnet port it is signed in without a
+    // cookie, so a foreign page could overlay it and steer the user's clicks.
+    "Content-Security-Policy": "frame-ancestors 'none'",
     ETag: etag,
     Vary: "Accept-Encoding"
   };

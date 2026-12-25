@@ -20,24 +20,18 @@ const { createPaneLister, createProjectStore, createRoadmapReader } = require(".
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 
-// True when another site's page (or a sandboxed frame, whose origin is opaque)
-// made the request. Browsers without Sec-Fetch-Site still send Origin on POST and CORS.
-function isCrossSiteRequest(request) {
-  const site = request.headers["sec-fetch-site"];
-  if (site) {
-    return site !== "same-origin" && site !== "none";
-  }
-  const origin = request.headers.origin;
-  return Boolean(origin) && origin.replace(/^https?:\/\//, "") !== request.headers.host;
-}
-
 // Requests on the trusted port come only through `tailscale serve`, which sets
 // Tailscale-User-Login after authenticating the tailnet peer. They skip the device token.
-// The login names the device, not the page, so cross-site requests do not get it:
-// unlike the SameSite session cookie, it is attached to them too.
+// The login names the device, not who on it made the request, so the browser must
+// vouch that it was the dock's own page (or the user opening it): foreign pages get the
+// login attached too, and so does the helper on this host when a previewed page
+// redirects its fetch here, which is why a missing Sec-Fetch-Site is refused.
+const OWN_FETCH_SITES = new Set(["same-origin", "none"]);
+
 function tailnetIdentity(config, request) {
   const login = request.headers["tailscale-user-login"];
-  if (!config.trustedPort || request.socket.localPort !== config.trustedPort || !login || isCrossSiteRequest(request)) {
+  if (!config.trustedPort || request.socket.localPort !== config.trustedPort || !login
+    || !OWN_FETCH_SITES.has(request.headers["sec-fetch-site"])) {
     return null;
   }
   return { device: { id: "tailnet", label: `tailnet: ${login}` } };

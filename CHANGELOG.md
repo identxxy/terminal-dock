@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.2
+
+- `KRD_TRUSTED_PORT`: the tailnet login now needs a `Sec-Fetch-Site` of `same-origin` or `none`. Requests without the header are refused: a page in the Browser could redirect its fetch to the dock's tailnet address, and the helper on the dock's host followed it with the host's own login. `curl` and browsers without the header sign in with a device token.
+- No page may embed the dock in a frame (`frame-ancestors 'none'`). On the tailnet port it is signed in without a cookie, so a foreign page could overlay it and steer clicks into a terminal.
+
 ## v1.3.1
 
 - Browser: proxied pages carry the drawer's sandbox in a `Content-Security-Policy` header. A proxy URL opened outside the drawer, for example by a link on another site that names a target id, ran that page's scripts as the dock's own origin, with access to every terminal.
