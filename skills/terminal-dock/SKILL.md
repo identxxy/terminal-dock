@@ -14,7 +14,7 @@ which is not on PATH in every shell, so call it by that path. Run
 
 ```bash
 ~/.local/bin/td ls                           # table: session, command, cwd · pane title
-~/.local/bin/td ls --json                    # every host: sessions and their panes
+~/.local/bin/td ls --json                    # every host: sessions, panes, agent state (busy/waiting/idle)
 ~/.local/bin/td ls vox-ht --json             # one host (alias as printed by td ls)
 ~/.local/bin/td cat HOST:TARGET              # visible screen, plain text
 ~/.local/bin/td cat HOST:/tracking           # the one pane whose title contains "tracking"
@@ -63,7 +63,10 @@ refuses (exit 3) when the session is attached (a terminal or the dock: a
 person may be typing there), when the pane is your own or in copy mode, and
 when the text has control characters.
 
-- Send only when the user asked you to message that session or agent.
+- Send only when the user asked you to message that session or agent, or
+  when it is a co-session of your project (`agents/README.md`; "Co-sessions"
+  in `~/.codex/AGENTS.md`) and the message is about the project's work. Use the
+  co-session message format there: short, pointing to `agents/exp/`.
 - Apart from SendMessage to a local Claude session, the only way to write to
   a pane is `td send`. Never use `tmux send-keys`,
   `paste-buffer`, `load-buffer` or `ssh HOST tmux ...` to type into a pane,

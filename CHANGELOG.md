@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## v1.3.0
+
+- Projects view (folder icon): agent sessions grouped by project, each with its role, pane and live title; a member that no longer exists shows as stale. Open all shows every live member as split views in Scratch; + Pane adds the focused view; members and projects can be removed. Terminal Dock records only the organisation; a project's notes and the members' conversation stay in the project.
+- Projects: a member's dot shows its agent's state from td-hook (busy pulses, waiting for a prompt is orange, idle). A project with a roadmap (`project-admin.js set NAME --roadmap HOST:URL`, the html-report roadmap) gets a ▤ button that opens it in the Browser, with the number of decisions its `data.js` lists as pending; Open all pins the roadmap beside the members.
+- `td ls --json` adds each pane's agent state (`agent: {agent, status, updatedAt}`, from td-hook's state files; none while a shell is in the foreground).
+- Sessions: a tmux pane card shows the projects it belongs to, and its + opens a menu that adds the pane to a project (or a new one) with a role.
+- `scripts/project-admin.js ls|show|set|add|remove|delete` writes the record (`data/projects.json`); `show` is how agents look up their teammates.
+- `skills/project-member/SKILL.md`: a manager session starts a member (Claude Code or Codex in a new tmux session, in the project folder) with an opening prompt naming its role, the team and where the project coordinates, then records it.
+- The terminal-dock skill lets an agent message a co-session of its project about the project's work without a separate request from the user, in the co-session message format of `~/AGENTS.md`.
+- `KRD_TRUSTED_PORT`: a second loopback listener for `tailscale serve`, where the tailnet login replaces the device token. Only the dock's own pages get it: a request from another site (`Sec-Fetch-Site`, or `Origin` in browsers without it) is refused, because the login is attached to those requests too and a foreign page could otherwise type into terminals and read files.
 
 ## v1.2.2
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,7 +11,7 @@ import { validateResult } from "../server/backend_contract.js";
 
 // The API over real HTTP with the Python helper replaced by a stub: routing,
 // auth gating, body validation and the screen delta protocol.
-async function withApp(run) {
+async function withApp(run, options = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "krd-api-"));
   const calls = [];
   let screenText = "line 1\nline 2\nline 3";
@@ -18,6 +19,8 @@ async function withApp(run) {
     dataDir: dir,
     tmpDir: path.join(dir, "tmp"),
     helperSource: "",
+    listPanes: options.listPanes,
+    trustedPort: options.trustedPort,
     // The stub answers with contract-shaped results, checked on the way out so
     // these tests cannot pass on data the real helper would never send.
     runHelper: async (target, action, payload) => {
@@ -30,6 +33,7 @@ async function withApp(run) {
         send_key: { ...base, key: payload.key, keys: payload.keys, repeat: payload.repeat },
         focus_window: base,
         toggle_zoom: { ...base, zoomed: true },
+        fetch_url: { url: payload.url, finalUrl: payload.url, contentType: "text/javascript", bodyBase64: "", byteLength: 0, truncated: false, body: options.fetchBody ?? "" },
         host_stats: { host: "stub", memTotal: 8, memAvailable: 2, diskPath: "/home/stub", diskTotal: 100, diskFree: 7, checkedAt: "" },
         test: { host: "stub", user: "stub", socketPattern: "", sockets: [], selectedSocket: "", sessionCount: 0, windowCount: 0, checkedAt: "" }
       };
@@ -229,4 +233,65 @@ test("a mock target round-trips sessions, screen and input through the real help
     await app.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("projects join the record with live panes and map members to dock targets", async () => {
+  const hosts = [{ host: "local", sessions: [{ name: "eval", attached: 0, panes: [{ id: "%7", command: "claude", title: "✳ eval", cwd: "/w", agent: { agent: "claude", status: "waiting" } }] }] }];
+  await withApp(async ({ api, calls }) => {
+    await api("/api/targets", { method: "POST", body: { target: { id: "t", name: "tmux", backend: "tmux", transport: "local" } } });
+    assert.equal((await api("/api/projects", { method: "POST", body: { name: "Demo" } })).status, 200);
+    const added = await api("/api/projects/members", { method: "POST", body: { id: "demo", targetId: "t", windowId: 7, role: "eval: owns eval/" } });
+    assert.equal(added.status, 200);
+    assert.equal((await api("/api/projects/members", { method: "POST", body: { id: "demo", targetId: "t", windowId: 9 } })).status, 400);
+    const [project] = (await (await api("/api/projects")).json()).projects;
+    assert.equal(project.members.length, 1);
+    assert.deepEqual(
+      { state: project.members[0].state, title: project.members[0].title, session: project.members[0].session, dock: project.members[0].dock },
+      { state: "live", title: "✳ eval", session: "eval", dock: { targetId: "t", windowId: 7 } }
+    );
+    assert.equal(project.members[0].agent, "waiting");
+    assert.equal(project.roadmap, null);
+    assert.equal((await api("/api/projects", { method: "POST", body: { name: "Demo", roadmap: "local:/not-a-url" } })).status, 400);
+    await api("/api/projects", { method: "POST", body: { name: "Demo", roadmap: "local:file:///r/demo/index.html" } });
+    const roadmap = (await (await api("/api/projects")).json()).projects[0].roadmap;
+    assert.deepEqual(roadmap, { url: "file:///r/demo/index.html", targetId: "t", pending: 2 });
+    assert.equal(calls.at(-1).payload.url, "file:///r/demo/data.js");
+    hosts[0].sessions[0].name = "other";
+    assert.equal((await (await api("/api/projects")).json()).projects[0].members[0].state, "stale");
+    await api("/api/projects/members/remove", { method: "POST", body: { id: "demo", host: "local", pane: "%7" } });
+    await api("/api/projects/delete", { method: "POST", body: { id: "demo" } });
+    assert.deepEqual((await (await api("/api/projects")).json()).projects, []);
+  }, { listPanes: async () => hosts, fetchBody: "window.RM = { pending: [{ title: 'a' }, { title: 'b' }], sessions: [] };" });
+});
+
+async function freePort() {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+test("the tailnet login skips the device token only on the trusted port and only for the dock's own pages", async () => {
+  const trustedPort = await freePort();
+  await withApp(async ({ base, calls }) => {
+    const trusted = `http://127.0.0.1:${trustedPort}`;
+    const login = { "Tailscale-User-Login": "me@example.com" };
+    const status = async (root, headers) => (await fetch(`${root}/api/targets`, { headers })).status;
+    assert.equal(await status(trusted, login), 200);
+    assert.equal(await status(trusted, { ...login, Origin: trusted }), 200);
+    assert.equal(await status(trusted, { ...login, "Sec-Fetch-Site": "same-origin" }), 200);
+    assert.equal(await status(trusted, {}), 401);
+    assert.equal(await status(base, login), 401);
+    for (const headers of [{ Origin: "https://evil.example" }, { Origin: "null" }, { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }]) {
+      assert.equal(await status(trusted, { ...login, ...headers }), 401, JSON.stringify(headers));
+      const sent = await fetch(`${trusted}/api/send-text`, {
+        method: "POST",
+        headers: { ...login, ...headers, "Content-Type": "text/plain" },
+        body: JSON.stringify({ target: { transport: "local", backend: "tmux" }, windowId: 0, text: "x" })
+      });
+      assert.equal(sent.status, 401);
+    }
+    assert.equal(calls.length, 0, "no refused request reached a terminal");
+  }, { trustedPort });
 });

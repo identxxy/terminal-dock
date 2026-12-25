@@ -12,7 +12,8 @@ function collectRoutes(context) {
     ...require("./stores")(context),
     ...require("./browser")(context),
     ...require("./panes")(context),
-    ...require("./harbor")(context)
+    ...require("./harbor")(context),
+    ...require("./projects")(context)
   ];
 }
 

@@ -2,6 +2,8 @@
 // app/*.js are classic scripts sharing one global scope; index.html loads them in order and main.js runs init().
 
 const STORAGE_KEY = "kitty-remote-deck-ui";
+// Controls inside a pane card that must not select or drag the pane.
+const PANE_CARD_CONTROLS = "[data-close-kind], [data-project-pick]";
 
 const DEBUG_STORAGE_KEY = "kitty-remote-deck-debug";
 
@@ -291,6 +293,11 @@ const elements = {
   showSshViewBtn: document.querySelector("#showSshViewBtn"),
   showSessionsViewBtn: document.querySelector("#showSessionsViewBtn"),
   showLayoutsViewBtn: document.querySelector("#showLayoutsViewBtn"),
+  showProjectsViewBtn: document.querySelector("#showProjectsViewBtn"),
+  projectsSidebarView: document.querySelector("#projectsSidebarView"),
+  projectsList: document.querySelector("#projectsList"),
+  newProjectBtn: document.querySelector("#newProjectBtn"),
+  reloadProjectsBtn: document.querySelector("#reloadProjectsBtn"),
   showHarborViewBtn: document.querySelector("#showHarborViewBtn"),
   harborSidebarView: document.querySelector("#harborSidebarView"),
   harborSummary: document.querySelector("#harborSummary"),

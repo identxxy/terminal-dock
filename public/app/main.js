@@ -15,6 +15,7 @@ function attachEvents() {
   bindLayoutsEvents();
   bindLiveEvents();
   bindHarborEvents();
+  bindProjectsEvents();
 }
 
 async function bootAuthenticatedWorkspace() {
@@ -23,6 +24,7 @@ async function bootAuthenticatedWorkspace() {
   loadLayouts({ adoptActive: true }).catch((error) => setStatus(error.message, "danger"));
   loadReports();
   loadHarbor();
+  loadProjects();
   state.mobileScreen = "connect";
   resetMobileStack("connect");
   if (isMobileViewport()) {

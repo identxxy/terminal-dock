@@ -17,6 +17,7 @@
   --accent: #3794ff;
   --accent-strong: #4db1ff;
   --amber: #d7ba7d;
+  --project-waiting: #e8912d;
   --danger: #f48771;
   --success: #6a9955;
   --warning: #dcdcaa;
@@ -716,6 +717,10 @@ button {
 
 #harborSidebarView {
   grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+#projectsSidebarView {
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 #layoutsSidebarView {
@@ -3637,4 +3642,236 @@ textarea::-webkit-scrollbar-thumb:hover {
 
 .harbor-tools .denied {
   color: var(--danger);
+}
+
+/* Projects view: a compact card per project, one line per member. */
+.project-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.project-card {
+  display: grid;
+  gap: 2px;
+}
+
+.project-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto auto;
+  gap: 2px;
+  align-items: center;
+  padding: 0 0 2px 4px;
+}
+
+.project-head strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-strong);
+  font-weight: 650;
+}
+
+.project-count {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 0.86em;
+}
+
+.project-head .icon-button {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+}
+
+.project-head .project-roadmap {
+  width: auto;
+  min-width: 24px;
+  gap: 3px;
+  padding: 0 4px;
+}
+
+/* Decisions the roadmap lists as waiting for the user. */
+.project-pending {
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--project-waiting);
+  color: #1b1b1b;
+  font-size: 0.75em;
+  font-weight: 700;
+  line-height: 15px;
+}
+
+.project-delete,
+.project-member-remove {
+  opacity: 0;
+}
+
+.project-head:hover .project-delete,
+.project-member:hover .project-member-remove,
+.project-delete:focus-visible,
+.project-member-remove:focus-visible {
+  opacity: 1;
+}
+
+.project-members {
+  display: grid;
+}
+
+.project-member {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.project-member-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 6px 4px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-member-main:hover:not(:disabled) {
+  background: var(--field-bg);
+}
+
+.project-member-main:disabled {
+  cursor: default;
+}
+
+.project-member-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success, #3fb950);
+}
+
+/* Agent state from td-hook: busy pulses, waiting (a prompt needs someone) is orange. */
+.project-member[data-agent="busy"] .project-member-dot {
+  background: var(--accent);
+  animation: project-busy 1.6s ease-in-out infinite;
+}
+
+.project-member[data-agent="waiting"] .project-member-dot {
+  background: var(--project-waiting);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--project-waiting), transparent 70%);
+}
+
+.project-member[data-agent="waiting"] .project-member-role {
+  color: var(--project-waiting);
+}
+
+@keyframes project-busy {
+  50% { opacity: 0.35; }
+}
+
+.project-member:not([data-state="live"]) .project-member-dot {
+  background: var(--muted);
+  animation: none;
+  box-shadow: none;
+}
+
+.project-member:not([data-state="live"]) .project-member-role {
+  color: var(--muted);
+}
+
+.project-member-role {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.project-member-id {
+  font-family: var(--mono);
+  color: var(--muted);
+  font-size: 0.86em;
+}
+
+.project-member-remove {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+}
+
+/* Sessions: a pane card's projects and the control that adds it to one. */
+.project-badge {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent), transparent 55%);
+}
+
+.project-pick-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.project-pick-button:hover,
+.project-pick-button:focus-visible {
+  color: var(--accent);
+  background: var(--hover-bg);
+  outline: none;
+}
+
+.project-pick-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 160px;
+  max-width: 260px;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-bg, var(--field-bg));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.project-pick-menu p {
+  margin: 2px 8px 4px;
+  color: var(--muted);
+  font-size: 0.82em;
+}
+
+.project-pick-menu button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.project-pick-menu button:hover:not(:disabled),
+.project-pick-menu button:focus-visible {
+  background: var(--hover-bg);
+  outline: none;
+}
+
+.project-pick-menu button:disabled {
+  color: var(--muted);
+  cursor: default;
 }

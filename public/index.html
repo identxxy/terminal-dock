@@ -10,7 +10,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="stylesheet" href="/styles.css?v=1.2.2" />
+    <link rel="stylesheet" href="/styles.css?v=1.3.0-4" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -18,7 +18,7 @@
         <div class="brand-block">
           <img class="brand-mark" src="/icon.svg" alt="" width="28" height="28" />
           <div>
-            <p class="eyebrow">Terminal Dock · v1.2.2</p>
+            <p class="eyebrow">Terminal Dock · v1.3.0</p>
             <h1>Remote Terminal Workbench</h1>
           </div>
           <p class="host-stats" id="hostStats" hidden></p>
@@ -101,6 +101,14 @@
             </svg>
             <span class="sr-only">Layouts</span>
           </button>
+          <button class="activity-item" id="showProjectsViewBtn" type="button" data-view="projects" aria-label="Projects view" title="Projects">
+            <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+              <path d="M8 13h8"></path>
+              <path d="M8 16.5h5"></path>
+            </svg>
+            <span class="sr-only">Projects</span>
+          </button>
           <button class="activity-item" id="showHarborViewBtn" type="button" data-view="harbor" aria-label="Harbor view" title="Harbor">
             <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <circle cx="12" cy="5" r="2"></circle>
@@ -172,6 +180,21 @@
             <div class="status-panel subtle" id="layoutSummary">Saved layouts update themselves as you change them and are shared by every device. Scratch stays on this device.</div>
 
             <div class="layout-list scroll-panel" id="layoutList"></div>
+          </section>
+
+          <section class="sidebar-view" id="projectsSidebarView" hidden>
+            <div class="sidebar-head">
+              <div>
+                <p class="section-kicker">Projects</p>
+                <h2>Agent Teams</h2>
+              </div>
+              <div class="sidebar-head-actions">
+                <button class="ghost-button head-text-button" id="newProjectBtn" type="button" title="Create a project">New</button>
+                <button class="icon-button" id="reloadProjectsBtn" type="button" aria-label="Reload projects">↻</button>
+              </div>
+            </div>
+
+            <div class="project-list scroll-panel" id="projectsList"></div>
           </section>
 
           <section class="sidebar-view" id="harborSidebarView" hidden>
@@ -546,24 +569,25 @@
     <script src="/modules/pane-order.js?v=1.1.2"></script>
     <script src="/modules/pane-fit.js?v=1.1.3"></script>
     <!-- app/*.js share one global scope; main.js runs init(). Order matters only for core.js first and main.js last. -->
-    <script src="/app/core.js?v=1.2.2"></script>
+    <script src="/app/core.js?v=1.3.0-3"></script>
     <script src="/app/debug.js?v=1.1.1"></script>
-    <script src="/app/preferences.js?v=1.2.0"></script>
+    <script src="/app/preferences.js?v=1.3.0"></script>
     <script src="/app/mobile.js?v=1.1.3"></script>
-    <script src="/app/shell.js?v=1.2.0"></script>
+    <script src="/app/shell.js?v=1.3.0"></script>
     <script src="/app/browser.js?v=1.2.2"></script>
     <script src="/app/screen.js?v=1.1.6"></script>
     <script src="/app/composer.js?v=1.1.5"></script>
     <script src="/app/upload-queue.js?v=1.1.0"></script>
     <script src="/app/targets.js?v=1.1.2"></script>
-    <script src="/app/sessions.js?v=1.1.7"></script>
-    <script src="/app/session-drag.js?v=1.1.2"></script>
+    <script src="/app/sessions.js?v=1.3.0-3"></script>
+    <script src="/app/session-drag.js?v=1.3.0-3"></script>
     <script src="/app/history.js?v=1.1.3"></script>
     <script src="/app/host-stats.js?v=1.1.3"></script>
     <script src="/app/views.js?v=1.2.1"></script>
     <script src="/app/layouts.js?v=1.2.1"></script>
     <script src="/app/live.js?v=1.1.1"></script>
     <script src="/app/harbor.js?v=1.2.0"></script>
-    <script src="/app/main.js?v=1.2.0"></script>
+    <script src="/app/projects.js?v=1.3.0-4"></script>
+    <script src="/app/main.js?v=1.3.0-3"></script>
   </body>
 </html>

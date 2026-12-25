@@ -1,5 +1,6 @@
 // Real-browser smoke for the workbench UI: layout lock, Browser drawer drag
-// and the right-edge handle, Layouts autosave with the 409 conflict path, and
+// and the right-edge handle, Layouts autosave with the 409 conflict path, the
+// Projects view (on a tmux target; split DECK_SESSION for two members), and
 // the phone navigation stack. Drives Chrome over the DevTools protocol with
 // no dependencies and signs in with a real device token, so the flows go
 // through the real server.
@@ -442,6 +443,58 @@ async function desktopChecks() {
       }, saved.id);
       expect(!afterDelete.stillListed && afterDelete.active === null, "delete did not return to Scratch", afterDelete);
       return { name, split: onServer.leaves, stale: stale.status };
+    });
+
+    await check("desktop: Projects lists live members, opens all, removes one, deletes", async () => {
+      // Members are the panes of the throwaway session (split it for two).
+      const added = await page.eval(async (targetId, sessionName) => {
+        const session = state.sessionTree.find((item) => item.title === sessionName);
+        const paneIds = session.tabs.flatMap((tab) => tab.windows.map((item) => item.id)).slice(0, 2);
+        const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        await post("/api/projects", { name: "smoke-project", about: "ui-smoke" });
+        for (const [index, windowId] of paneIds.entries()) {
+          const response = await post("/api/projects/members", { id: "smoke-project", targetId, windowId, role: `role ${index}` });
+          if (!response.ok) {
+            throw new Error((await response.json()).error);
+          }
+        }
+        document.querySelector("#showProjectsViewBtn").click();
+        return paneIds.length;
+      }, DECK_TARGET, DECK_SESSION);
+      await page.eval(() => loadProjects());
+      await page.waitUntil(() => document.querySelectorAll('[data-project-id="smoke-project"] .project-member[data-state="live"]').length > 0, 30000);
+      const live = await page.eval(() => document.querySelectorAll('[data-project-id="smoke-project"] .project-member[data-state="live"]').length);
+      expect(live === added, "not every member shows as live", { live, added });
+      // Sessions: the card shows the project, and its + menu adds the pane to another one.
+      const picked = await page.eval(async (sessionName) => {
+        const session = state.sessionTree.find((item) => item.title === sessionName);
+        const paneId = session.tabs[0].windows[0].id;
+        const card = () => document.querySelector(`#sessionTree [data-window-id="${paneId}"]`);
+        const badge = card()?.querySelector(".project-badge")?.textContent || "";
+        await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "smoke-project-2" }) });
+        await loadProjects();
+        card().querySelector("[data-project-pick]").click();
+        const items = [...document.querySelectorAll(".project-pick-menu [data-pick-project]")].map((item) => `${item.dataset.pickProject}${item.disabled ? "(in)" : ""}`);
+        document.querySelector('.project-pick-menu [data-pick-project="smoke-project-2"]').click();
+        for (let tries = 0; tries < 100 && card()?.querySelectorAll(".project-badge").length !== 2; tries += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        const badges = [...card().querySelectorAll(".project-badge")].map((item) => item.textContent);
+        await fetch("/api/projects/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "smoke-project-2" }) });
+        await loadProjects();
+        return { badge, items, badges };
+      }, DECK_SESSION);
+      expect(picked.badge === "smoke-project", "pane card has no project badge", picked);
+      expect(picked.items.includes("smoke-project(in)") && picked.badges.length === 2, "the + menu did not add the pane", picked);
+      await page.eval(() => document.querySelector('[data-project-id="smoke-project"] [data-project-action="open-all"]').click());
+      await page.waitUntil(`() => PANE_TREE.leaves(state.paneRoot).length === ${added}`, 10000);
+      const opened = await page.eval(() => ({ leaves: PANE_TREE.leaves(state.paneRoot).length, layout: state.activeLayoutId }));
+      expect(opened.layout === null, "Open all left Scratch", opened);
+      await page.eval(() => document.querySelector('[data-project-id="smoke-project"] [data-project-action="remove"]').click());
+      await page.waitUntil(`() => document.querySelectorAll('[data-project-id="smoke-project"] .project-member').length === ${added - 1}`, 30000);
+      await page.eval(() => document.querySelector('[data-project-id="smoke-project"] [data-project-action="delete"]').click());
+      await page.waitUntil(() => !document.querySelector('[data-project-id="smoke-project"]'), 30000);
+      return { members: added, opened: opened.leaves };
     });
   } finally {
     const issues = page.issues.slice();

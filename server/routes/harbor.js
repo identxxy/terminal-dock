@@ -1,4 +1,5 @@
 const { parseRequestBody, sendJson, sendText } = require("../http_utils");
+const { dockTarget } = require("../targets");
 
 // Harbor. /harbor/v1/* is the public API for a guest agent (Bearer harbor token,
 // never the device cookie); /api/harbor* is the owner's view in the dock.
@@ -57,12 +58,6 @@ for the scope, rules and API of your token.
 function apiBase(request) {
   const proto = String(request.headers["x-forwarded-proto"] || "").split(",")[0].trim() || "http";
   return `${proto}://${request.headers.host}/harbor/v1`;
-}
-
-// Maps a td host alias to the dock's tmux target, so the dock can open the pane.
-function dockTarget(targets, host) {
-  return targets.find((target) => target.backend === "tmux"
-    && (host === "local" ? target.transport === "local" : target.transport === "ssh" && target.sshTarget === host)) || null;
 }
 
 module.exports = () => [

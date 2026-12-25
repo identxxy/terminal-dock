@@ -328,7 +328,7 @@ function renderSessions() {
 
   elements.sessionTree.querySelectorAll("[data-window-id]").forEach((button) => {
     button.addEventListener("click", async (event) => {
-      if (event.target.closest("[data-close-kind]") || Date.now() < suppressSessionClickUntil) {
+      if (event.target.closest(PANE_CARD_CONTROLS) || Date.now() < suppressSessionClickUntil) {
         return;
       }
       await selectWindow(button.dataset.windowId);
@@ -364,12 +364,12 @@ function paneCardMarkup(window) {
     <button class="pane-item ${activeClass}" type="button" data-window-id="${window.id}">
       <div class="pane-item-head">
         <strong>${escapeHtml(title)}</strong>
-        <span>#${window.id} ${closeButtonMarkup("pane", window.id, title)}</span>
+        <span>#${window.id} ${projectPickMarkup(window)}${closeButtonMarkup("pane", window.id, title)}</span>
       </div>
       <p class="pane-cwd" title="${escapeAttribute(cwd)}"><span class="pane-cwd-head">${escapeHtml(cwdHead)}</span><span class="pane-cwd-tail">${escapeHtml(cwdTail)}</span></p>
       <div class="badge-row">
         <small>${escapeHtml(getWindowProcessLabel(window))}</small>
-        <span class="badge-list">${paneBadges(window).map((badge) => `<span class="mini-badge">${badge}</span>`).join("")}</span>
+        <span class="badge-list">${projectBadgesMarkup(window)}${paneBadges(window).map((badge) => `<span class="mini-badge">${badge}</span>`).join("")}</span>
       </div>
     </button>
   `;
@@ -439,7 +439,7 @@ function getSessionPaneFromEvent(event) {
 
 function handleSessionPointerDown(event) {
   const pane = getSessionPaneFromEvent(event);
-  if (!pane || event.target.closest?.("[data-close-kind]") || !["touch", "pen"].includes(event.pointerType)) {
+  if (!pane || event.target.closest?.(PANE_CARD_CONTROLS) || !["touch", "pen"].includes(event.pointerType)) {
     sessionPointerStart = null;
     return;
   }

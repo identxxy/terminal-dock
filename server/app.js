@@ -16,8 +16,32 @@ const { createStaticServer } = require("./static_files");
 const { createApiHandler } = require("./routes");
 const { createUploadStore } = require("./image_upload");
 const { createHarbor } = require("./harbor");
+const { createPaneLister, createProjectStore, createRoadmapReader } = require("./projects");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
+
+// True when another site's page (or a sandboxed frame, whose origin is opaque)
+// made the request. Browsers without Sec-Fetch-Site still send Origin on POST and CORS.
+function isCrossSiteRequest(request) {
+  const site = request.headers["sec-fetch-site"];
+  if (site) {
+    return site !== "same-origin" && site !== "none";
+  }
+  const origin = request.headers.origin;
+  return Boolean(origin) && origin.replace(/^https?:\/\//, "") !== request.headers.host;
+}
+
+// Requests on the trusted port come only through `tailscale serve`, which sets
+// Tailscale-User-Login after authenticating the tailnet peer. They skip the device token.
+// The login names the device, not the page, so cross-site requests do not get it:
+// unlike the SameSite session cookie, it is attached to them too.
+function tailnetIdentity(config, request) {
+  const login = request.headers["tailscale-user-login"];
+  if (!config.trustedPort || request.socket.localPort !== config.trustedPort || !login || isCrossSiteRequest(request)) {
+    return null;
+  }
+  return { device: { id: "tailnet", label: `tailnet: ${login}` } };
+}
 
 // Everything the routes need, built once per server. Tests pass their own
 // data directory and a stub `runHelper` instead of the Python helper.
@@ -29,7 +53,8 @@ async function createContext(options = {}) {
     port: Number(options.port || 0),
     rootDir: ROOT_DIR,
     publicDir: path.join(ROOT_DIR, "public"),
-    clientDebugLogFile: path.join(tmpDir, "client-debug.log")
+    clientDebugLogFile: path.join(tmpDir, "client-debug.log"),
+    trustedPort: Number(options.trustedPort || 0)
   };
   const authManager = createAuthManager(options.authFile || path.join(dataDir, "auth.json"));
   const targetStore = createTargetStore(path.join(dataDir, "targets.json"));
@@ -44,9 +69,12 @@ async function createContext(options = {}) {
   return {
     config,
     authManager,
-    authenticate: (request) => authenticateSession(authManager, request.headers.cookie || ""),
+    authenticate: (request) => tailnetIdentity(config, request) || authenticateSession(authManager, request.headers.cookie || ""),
     targetStore,
     layoutStore: createLayoutStore(path.join(dataDir, "layouts.json")),
+    projectStore: createProjectStore(path.join(dataDir, "projects.json")),
+    listPanes: options.listPanes || createPaneLister(path.join(ROOT_DIR, "scripts", "td")),
+    roadmapPending: createRoadmapReader(runHelper),
     reportStore: createReportStore(path.join(dataDir, "reports.json")),
     inputHistoryStore: createInputHistoryStore(path.join(dataDir, "input-history.json")),
     runHelper,
@@ -68,7 +96,7 @@ async function createApp(options = {}) {
   const handleApi = createApiHandler(context);
   const serveStaticFile = createStaticServer(context.config.publicDir);
 
-  const server = http.createServer(async (request, response) => {
+  const handleRequest = async (request, response) => {
     const requestUrl = new URL(request.url, `http://${request.headers.host}`);
     // /p/ carries proxied Browser resources (see server/url_proxy.js); /harbor
     // is the guest-agent API (server/routes/harbor.js).
@@ -78,9 +106,14 @@ async function createApp(options = {}) {
       return;
     }
     await serveStaticFile(request, requestUrl.pathname, response);
-  });
+  };
+  const server = http.createServer(handleRequest);
+  const trustedServer = context.config.trustedPort ? http.createServer(handleRequest) : null;
 
   function listen() {
+    if (trustedServer) {
+      trustedServer.listen(context.config.trustedPort, "127.0.0.1");
+    }
     return new Promise((resolve) => {
       server.listen(context.config.port, context.config.host, () => {
         context.config.port = server.address().port;
@@ -92,6 +125,7 @@ async function createApp(options = {}) {
 
   function close() {
     context.watcherRegistry.closeAll();
+    trustedServer?.close();
     return new Promise((resolve) => server.close(() => resolve()));
   }
 

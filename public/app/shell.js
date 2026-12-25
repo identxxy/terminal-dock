@@ -16,10 +16,12 @@ function applyUiState() {
   const showingSessions = state.activeSidebarView === "sessions";
   const showingLayouts = state.activeSidebarView === "layouts";
   const showingHarbor = state.activeSidebarView === "harbor";
+  const showingProjects = state.activeSidebarView === "projects";
   elements.sshSidebarView.hidden = !showingSsh;
   elements.sessionsSidebarView.hidden = !showingSessions;
   elements.layoutsSidebarView.hidden = !showingLayouts;
   elements.harborSidebarView.hidden = !showingHarbor;
+  elements.projectsSidebarView.hidden = !showingProjects;
   elements.appShell.classList.toggle("sidebar-hidden", !state.sidebarVisible);
   elements.appShell.classList.toggle("preview-open", state.previewVisible);
   elements.appShell.classList.toggle("browser-pinned", state.previewVisible && state.previewPinned);
@@ -38,6 +40,8 @@ function applyUiState() {
   elements.showLayoutsViewBtn.setAttribute("aria-pressed", String(state.sidebarVisible && showingLayouts));
   elements.showHarborViewBtn.classList.toggle("active", state.sidebarVisible && showingHarbor);
   elements.showHarborViewBtn.setAttribute("aria-pressed", String(state.sidebarVisible && showingHarbor));
+  elements.showProjectsViewBtn.classList.toggle("active", state.sidebarVisible && showingProjects);
+  elements.showProjectsViewBtn.setAttribute("aria-pressed", String(state.sidebarVisible && showingProjects));
   elements.appShell.classList.toggle("resize-enabled", state.resizeEnabled);
   elements.previewDrawer.setAttribute("aria-hidden", String(!state.previewVisible));
   applyBrowserHandle();

@@ -72,8 +72,12 @@ LIST_SCRIPT = (
     PATH_PREFIX + "tmux {sock} list-sessions -F '#{{session_name}}{sep}#{{session_windows}}{sep}#{{session_attached}}{sep}#{{session_activity}}' 2>/dev/null; "
     "echo '--panes--'; "
     "tmux {sock} list-panes -a -F '" + "{sep}".join(f"#{{{{{field}}}}}" for field in PANE_FIELDS) + "' 2>/dev/null; "
+    # Agent status per pane, written by td-hook (one JSON line per file).
+    "echo '--agents--'; "
+    "find \"$HOME/.local/state/terminal-dock/panes\" -name '*.json' -exec awk '{{print FILENAME \"{sep}\" $0}}' {{}} + 2>/dev/null; "
     "true"
 )
+SHELLS = {"zsh", "bash", "sh", "fish", "-zsh", "-bash"}
 
 
 def load_hosts(override):
@@ -111,13 +115,21 @@ def list_host(alias, display, socket):
     if completed.returncode != 0:
         error = completed.stderr.strip().splitlines()
         return {"alias": alias, "display": display, "error": error[-1] if error else f"exit {completed.returncode}", "sessions": []}
-    sessions, panes = [], {}
-    in_panes = False
+    sessions, panes, agents = [], {}, {}
+    section = ""
     for line in completed.stdout.splitlines():
-        if line == "--panes--":
-            in_panes = True
+        if line in ("--panes--", "--agents--"):
+            section = line
             continue
-        if in_panes:
+        if section == "--agents--":
+            path, _, text = line.partition(SEP)
+            try:
+                agent = json.loads(text)
+                agents["%" + os.path.basename(path)[:-5]] = {key: agent.get(key) for key in ("agent", "status", "updatedAt")}
+            except ValueError:
+                pass
+            continue
+        if section:
             # The title is last, so a separator inside it cannot shift the other fields.
             fields = line.split(SEP, len(PANE_FIELDS) - 1)
             if len(fields) == len(PANE_FIELDS):
@@ -147,6 +159,8 @@ def list_host(alias, display, socket):
                 "width": int(pane["pane_width"] or 0),
                 "height": int(pane["pane_height"] or 0),
                 "alternate": pane["alternate_on"] == "1",
+                # A shell in the foreground means the agent has exited, whatever its last status.
+                "agent": agents.get(pane["pane_id"]) if pane["pane_current_command"] not in SHELLS else None,
             }
             for pane in session_panes
         ]

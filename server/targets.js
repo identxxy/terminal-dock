@@ -145,4 +145,10 @@ function createTargetStore(filePath) {
   return { ensure, read, write, upsert, select, resolve };
 }
 
-module.exports = { DEFAULT_TARGET, createTargetStore, normalizeTarget, nowIso };
+// Maps a td host alias to the dock's tmux target, so the dock can open the pane.
+function dockTarget(targets, host) {
+  return targets.find((target) => target.backend === "tmux"
+    && (host === "local" ? target.transport === "local" : target.transport === "ssh" && target.sshTarget === host)) || null;
+}
+
+module.exports = { DEFAULT_TARGET, createTargetStore, dockTarget, normalizeTarget, nowIso };

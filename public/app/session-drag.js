@@ -42,7 +42,7 @@ function isPaneDragActive() {
 
 function handlePaneDragPointerDown(event) {
   const card = event.target.closest?.(".pane-item[data-window-id]");
-  if (!card || event.target.closest?.("[data-close-kind]") || (event.pointerType === "mouse" && event.button !== 0)) {
+  if (!card || event.target.closest?.(PANE_CARD_CONTROLS) || (event.pointerType === "mouse" && event.button !== 0)) {
     return;
   }
   cancelPaneDrag();
