@@ -477,6 +477,11 @@ const SCREEN_CACHE_LIMIT = 8;
 
 const screenCache = new Map();
 
+// Target id -> the socket it answered with when asked without one. Projects and
+// Harbor know a pane only by target and id; naming its socket as the session
+// list does lets it share that list and the cached screens (see openDockPane).
+const defaultSockets = new Map();
+
 function screenKeyFor(targetId, socket, windowId, extent) {
   return `${targetId}|${socket || ""}|${windowId}|${extent}`;
 }

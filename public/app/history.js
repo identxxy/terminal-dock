@@ -47,18 +47,16 @@ async function loadInputHistory() {
   }
 }
 
-// Called after the composer delivered text to a pane. The transcript's line
-// count at that moment is the fallback position when the echo is not found.
+// Called after the composer delivered text to a pane.
 async function recordInputHistory(pane, text) {
   if (!INPUT_HISTORY_UTILS.inputNeedle(text)) {
     return;
   }
-  const line = activeExtent() === "all" && state.screenText ? TERMINAL_LINES.splitLines(state.screenText).length : null;
   try {
     const data = await apiFetch("/api/input-history", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetId: pane.targetId, socket: pane.socket || "", windowId: pane.windowId, text, line })
+      body: JSON.stringify({ targetId: pane.targetId, socket: pane.socket || "", windowId: pane.windowId, text })
     });
     state.inputHistory[inputHistoryKey(pane)] = Array.isArray(data.entries) ? data.entries : [];
   } catch (error) {

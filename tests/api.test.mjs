@@ -134,10 +134,10 @@ test("input history is stored per pane on the server", async () => {
     const pane = { targetId: "mc-tmux", socket: "/tmp/tmux-503/default", windowId: 3 };
     const query = new URLSearchParams({ targetId: pane.targetId, socket: pane.socket, windowId: "3" });
     assert.deepEqual((await (await api(`/api/input-history?${query}`)).json()).entries, []);
-    const first = await api("/api/input-history", { method: "POST", body: { ...pane, text: "echo one", line: 10 } });
+    const first = await api("/api/input-history", { method: "POST", body: { ...pane, text: "echo one" } });
     assert.equal(first.status, 200);
     const second = await (await api("/api/input-history", { method: "POST", body: { ...pane, text: "echo two" } })).json();
-    assert.deepEqual(second.entries.map((entry) => [entry.text, entry.line]), [["echo one", 10], ["echo two", null]]);
+    assert.deepEqual(second.entries.map((entry) => entry.text), ["echo one", "echo two"]);
     const listed = await (await api(`/api/input-history?${query}`)).json();
     assert.equal(listed.entries.length, 2);
     const otherPane = new URLSearchParams({ targetId: pane.targetId, socket: pane.socket, windowId: "4" });

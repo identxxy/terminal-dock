@@ -508,6 +508,9 @@ async function loadSessions(options = {}) {
   state.sessionBackend = normalizeBackend(data.backend || getSelectedTarget()?.backend);
   state.flatWindows = flattenWindows(state.sessionTree);
   state.selectedSocket = data.selectedSocket || "";
+  if (!capturedSocket) {
+    defaultSockets.set(capturedTargetId, state.selectedSocket);
+  }
   renderSocketOptions(data.sockets || [], state.selectedSocket);
 
   const restoredWindowId = hasSelectedWindow() ? null : findRestorablePane(capturedTargetId);

@@ -31,10 +31,18 @@ test("inputs are located in order, repeated prompts included", () => {
   assert.deepEqual(locateInputs(lines, entries), [1, 3, 5, -1]);
 });
 
-test("a prompt wrapped by a narrow terminal still matches on its first row", () => {
-  const needle = "please refactor the renderer so paragraphs survive";
-  const lines = ["> please refactor the rend", "erer so paragraphs survive", "ok"];
-  assert.deepEqual(locateInputs(lines, [{ text: needle }]), [0]);
+test("a prompt is found at any width it was wrapped at", () => {
+  const entries = [{ text: "检查一下 window resize 之后 history 栏为什么找不到输入位置" }, { text: "please refactor the renderer so paragraphs survive" }];
+  const lines = [
+    "❯ 检查一下 window",
+    "  resize 之后 history",
+    "  栏为什么找不到输入位置",
+    "● ok",
+    "❯ please refactor the rend",
+    "erer so paragraphs survive",
+    "● ok"
+  ];
+  assert.deepEqual(locateInputs(lines, entries), [0, 4]);
 });
 
 test("an older entry that scrolled off does not block later ones", () => {
@@ -42,8 +50,20 @@ test("an older entry that scrolled off does not block later ones", () => {
   assert.deepEqual(locateInputs(lines, [{ text: "first" }, { text: "second" }, { text: "third" }]), [-1, 0, 1]);
 });
 
-test("the sent-at line stands in when the echo is not found", () => {
-  const lines = ["a", "b", "c", "d", "e"];
-  assert.deepEqual(locateInputs(lines, [{ text: "zzz", line: 3 }, { text: "yyy", line: 2 }, { text: "xxx", line: 9 }]), [3, -1, -1]);
-  assert.deepEqual(locateInputs(lines, [{ text: "c", line: 0 }]), [2], "text wins over the line");
+test("after a redraw printed the transcript again the last copy counts", () => {
+  const lines = ["> second", "● b", "> first", "● a", "> second", "● b"];
+  assert.deepEqual(locateInputs(lines, [{ text: "first" }, { text: "second" }]), [2, 4]);
+});
+
+test("only typed text counts, not a quote of it or a longer input", () => {
+  const lines = ["● You asked: run the tests", "$ yarn test", "vox@host:~$ run the tests", "In [3]: y", "● y"];
+  assert.deepEqual(locateInputs(lines, [{ text: "run the tests" }, { text: "y" }]), [2, 3]);
+});
+
+test("colours and hyperlinks in the capture do not hide an echo", () => {
+  const lines = [
+    "\x1b[38;5;246m❯ \x1b[39m\x1b[48;5;237mcompare \x1b[1mboth\x1b[0m runs   \x1b[49m",
+    "● \x1b]8;;https://example.com/#run\x1b\\run\x1b]8;;\x1b\\"
+  ];
+  assert.deepEqual(locateInputs(lines, [{ text: "compare both runs" }, { text: "run" }]), [0, -1]);
 });

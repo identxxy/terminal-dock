@@ -520,6 +520,26 @@ async function bindSelectionToActor(actor) {
   await loadSessions({ forceRefresh: true, scrollToBottom: activeExtent() === "screen" });
 }
 
+function dockPaneActor(dock) {
+  return PANE_TREE.normalizeActor({ targetId: dock.targetId, socket: defaultSockets.get(dock.targetId) || "", windowId: dock.windowId });
+}
+
+// Shows a pane named by target and id (a project member, a Harbor terminal) in
+// the active view. One the session list already holds is selected as in Sessions:
+// its cached screen at once, then one request for what changed.
+async function openDockPane(dock) {
+  const actor = dockPaneActor(dock);
+  if (actor.targetId === state.selectedTargetId && actor.socket && actor.socket === state.selectedSocket
+    && state.flatWindows.some((window) => Number(window.id) === actor.windowId)) {
+    await selectWindow(actor.windowId);
+    return;
+  }
+  state.paneRoot = PANE_TREE.replacePaneActor(state.paneRoot, state.activePaneId, actor);
+  savePaneLayout();
+  renderPaneTree();
+  await bindSelectionToActor(actor);
+}
+
 async function activatePane(paneId, override = {}) {
   const leafNode = PANE_TREE.findPane(state.paneRoot, paneId);
   if (!leafNode) {

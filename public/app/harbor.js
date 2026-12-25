@@ -104,17 +104,6 @@ function renderHarbor() {
   }).join("");
 }
 
-async function openHarborPane(token) {
-  if (!token.dock) {
-    return;
-  }
-  const actor = PANE_TREE.normalizeActor({ targetId: token.dock.targetId, socket: "", windowId: token.dock.windowId });
-  state.paneRoot = PANE_TREE.replacePaneActor(state.paneRoot, state.activePaneId, actor);
-  savePaneLayout();
-  renderPaneTree();
-  await bindSelectionToActor(actor);
-}
-
 async function harborAction(action, tokenId, requestId) {
   const token = harborTokens.find((item) => item.id === tokenId);
   if (!token) {
@@ -124,7 +113,9 @@ async function harborAction(action, tokenId, requestId) {
     harborExpanded.has(requestId) ? harborExpanded.delete(requestId) : harborExpanded.add(requestId);
     renderHarbor();
   } else if (action === "open") {
-    await openHarborPane(token);
+    if (token.dock) {
+      await openDockPane(token.dock);
+    }
   } else if (action === "approve" || action === "deny") {
     const reason = action === "deny" ? window.prompt("Reason for the other agent (optional):", "") : "";
     if (reason === null) {

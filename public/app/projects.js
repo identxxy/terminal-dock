@@ -132,6 +132,21 @@ function projectMemberRow(member) {
   `;
 }
 
+// "2/7": agents working now (td-hook says busy) out of the project's agents.
+function projectAgentCount(project) {
+  const total = project.members.length;
+  const count = (test) => project.members.filter(test).length;
+  const working = count((member) => member.state === "live" && member.agent === "busy");
+  const parts = [
+    [working, "working"],
+    [count((member) => member.state === "live" && member.agent === "waiting"), "waiting for a prompt"],
+    [count((member) => member.state === "live" && member.agent === "idle"), "idle"],
+    [count((member) => member.state === "live" && !member.agent), "without a reported state"],
+    [count((member) => member.state !== "live"), "not running or unreachable"]
+  ].filter(([number]) => number).map(([number, label]) => `${number} ${label}`);
+  return { working, total, tip: `${working} of ${total} agents working${parts.length ? `\n${parts.join("\n")}` : ""}` };
+}
+
 function renderProjects() {
   if (!projectsList.length) {
     elements.projectsList.innerHTML = `<p class="empty-note">No projects yet. Ask an agent to set up a team (project-member skill), or use New.</p>`;
@@ -142,11 +157,12 @@ function renderProjects() {
     const tip = [project.about, ...project.roots].filter(Boolean).join("\n");
     const roadmap = project.roadmap?.targetId ? project.roadmap : null;
     const pending = roadmap?.pending || 0;
+    const agents = projectAgentCount(project);
     return `
       <section class="project-card" data-project-id="${escapeAttribute(project.id)}">
         <div class="project-head">
           <strong title="${escapeAttribute(tip)}">${escapeHtml(project.name)}</strong>
-          <span class="project-count">${live}/${project.members.length}</span>
+          <span class="project-count${agents.working ? " working" : ""}" title="${escapeAttribute(agents.tip)}">${agents.working}/${agents.total}</span>
           ${roadmap ? `<button class="icon-button project-roadmap" type="button" data-project-action="roadmap" aria-label="Roadmap"
             title="${escapeAttribute(pending ? `Roadmap: ${pending} decision${pending === 1 ? "" : "s"} wait for you` : "Roadmap")}">▤${pending ? `<span class="project-pending">${pending}</span>` : ""}</button>` : ""}
           <button class="icon-button" type="button" data-project-action="open-all" ${live || roadmap ? "" : "disabled"} aria-label="Open all" title="Open every live member as split views, with the roadmap pinned in the Browser (Scratch)">⊞</button>
@@ -176,20 +192,12 @@ function projectPaneTree(actors, horizontal = true) {
   };
 }
 
-async function openProjectMember(member) {
-  const actor = PANE_TREE.normalizeActor({ targetId: member.dock.targetId, socket: "", windowId: member.dock.windowId });
-  state.paneRoot = PANE_TREE.replacePaneActor(state.paneRoot, state.activePaneId, actor);
-  savePaneLayout();
-  renderPaneTree();
-  await bindSelectionToActor(actor);
-}
-
 // Opens in Scratch so a saved layout is not overwritten by its autosave.
 async function openProjectMembers(project) {
   const actors = project.members
     .filter((member) => member.dock && member.state === "live")
     .slice(0, 8)
-    .map((member) => PANE_TREE.normalizeActor({ targetId: member.dock.targetId, socket: "", windowId: member.dock.windowId }));
+    .map((member) => dockPaneActor(member.dock));
   const browser = project.roadmap?.targetId ? { url: project.roadmap.url, targetId: project.roadmap.targetId } : null;
   if (!actors.length) {
     await openProjectRoadmap(project);
@@ -225,7 +233,7 @@ async function projectAction(action, projectId, memberElement) {
   const member = memberElement && project.members.find((item) =>
     item.host === memberElement.dataset.host && item.pane === memberElement.dataset.pane);
   if (action === "open" && member) {
-    await openProjectMember(member);
+    await openDockPane(member.dock);
   } else if (action === "roadmap" && project.roadmap?.targetId) {
     await openProjectRoadmap(project);
   } else if (action === "open-all") {

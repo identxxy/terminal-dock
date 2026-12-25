@@ -3680,6 +3680,10 @@ textarea::-webkit-scrollbar-thumb:hover {
   font-size: 0.86em;
 }
 
+.project-count.working {
+  color: var(--accent);
+}
+
 .project-head .icon-button {
   width: 24px;
   height: 24px;

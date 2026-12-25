@@ -224,6 +224,9 @@ async function testTargetRequest(requestBody) {
   }
   renderSocketOptions(result.sockets || [], result.selectedSocket || "");
   state.selectedSocket = result.selectedSocket || "";
+  if (requestBody.targetId && !requestBody.socket) {
+    defaultSockets.set(requestBody.targetId, state.selectedSocket);
+  }
   setStatus(
     `${result.host} / ${result.user}: found ${result.sockets.length} sockets and ${result.windowCount} panes.`,
     "success"

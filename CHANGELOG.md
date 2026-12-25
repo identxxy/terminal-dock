@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- History: entries are found again after the pane was resized. The echo is matched across wrapped rows at any width, only after a prompt sign, from the newest entry back; an entry that has left the scrollback shows as not located instead of pointing at the line it was once sent at, which also hid the entries after it.
+- Projects and Harbor: opening a pane is as fast as in Sessions. It shows the cached screen at once and asks only for what changed; before, the pane was looked up under an empty socket name, so the cache never matched, and the whole session list was fetched first.
+- Projects: each project shows how many of its agents are working out of all of them (`2/7`), with the other states in the tooltip.
+
 ## v1.3.2
 
 - `KRD_TRUSTED_PORT`: the tailnet login now needs a `Sec-Fetch-Site` of `same-origin` or `none`. Requests without the header are refused: a page in the Browser could redirect its fetch to the dock's tailnet address, and the helper on the dock's host followed it with the host's own login. `curl` and browsers without the header sign in with a device token.

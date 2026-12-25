@@ -17,17 +17,15 @@ async function withStore(run) {
 
 const pane = { targetId: "mc-tmux", socket: "/tmp/tmux-503/default", windowId: 7 };
 
-test("entries are kept per pane with the line they were sent at", async () => {
+test("entries are kept per pane", async () => {
   await withStore(async (store, dir) => {
     assert.deepEqual(await store.list(pane), []);
-    await store.record({ ...pane, text: "echo one", line: 12 });
-    const entries = await store.record({ ...pane, text: "x".repeat(700), line: "nope" });
+    await store.record({ ...pane, text: "echo one" });
+    const entries = await store.record({ ...pane, text: "x".repeat(700) });
     assert.equal(entries.length, 2);
     assert.equal(entries[0].text, "echo one");
-    assert.equal(entries[0].line, 12);
     assert.ok(entries[0].at > 0);
     assert.equal(entries[1].text.length, 600);
-    assert.equal(entries[1].line, null);
     assert.deepEqual(await store.list({ ...pane, windowId: 8 }), []);
     const saved = JSON.parse(await readFile(path.join(dir, "input-history.json"), "utf8"));
     assert.deepEqual(Object.keys(saved.panes), ["mc-tmux|/tmp/tmux-503/default|7"]);

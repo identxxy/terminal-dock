@@ -3,8 +3,7 @@ const fsp = require("node:fs/promises");
 
 // Input history: the text sent to each pane from the composer, kept per pane
 // (target, socket, pane id) in one JSON file so every device lists the same
-// entries. Each entry remembers the transcript line it was sent at; the page
-// uses that as the fallback when the echoed prompt cannot be found by text.
+// entries. The page finds each one in the transcript by its echoed text.
 const ENTRIES_PER_PANE = 32;
 const MAX_PANES = 200;
 const TEXT_MAX = 600;
@@ -26,12 +25,9 @@ function normalizeEntry(item) {
   if (!text.trim()) {
     return null;
   }
-  // null (no position) must not read back as 0.
-  const line = item?.line === null || item?.line === undefined ? NaN : Number(item.line);
   return {
     text,
-    at: Number.isFinite(Number(item?.at)) ? Number(item.at) : 0,
-    line: Number.isInteger(line) && line >= 0 ? line : null
+    at: Number.isFinite(Number(item?.at)) ? Number(item.at) : 0
   };
 }
 
@@ -90,7 +86,7 @@ function createInputHistoryStore(filePath) {
 
   async function record(input) {
     const key = paneKey(input);
-    const entry = normalizeEntry({ text: input?.text, line: input?.line, at: Date.now() });
+    const entry = normalizeEntry({ text: input?.text, at: Date.now() });
     if (!entry) {
       throw new Error("text is required.");
     }
