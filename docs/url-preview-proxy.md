@@ -55,6 +55,8 @@ sandbox="allow-forms allow-modals allow-pointer-lock allow-popups allow-presenta
 
 Proxied pages run with an opaque origin: they cannot read the parent app, its cookies or `localStorage`, and `Worker`/`SharedWorker` creation fails the same-origin check. Scripts, inline or external, do run. The bridge communicates over `postMessage`; the parent accepts messages only from its own frame and routes every navigation back through the proxy. `meta http-equiv="refresh"` is stripped.
 
+Every proxied response repeats this sandbox in a `Content-Security-Policy` header. A proxy URL opened outside the drawer (in its own tab, or by a link from another site) passes the device check on its own, and without the header its scripts would run as the dock's origin with the whole API.
+
 ## Limits
 
 - `file://`, `http://`, and `https://` only.

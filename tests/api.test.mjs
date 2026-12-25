@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +8,7 @@ import test from "node:test";
 import { createApp } from "../server/app.js";
 import { createDeviceToken } from "../server/auth.js";
 import { validateResult } from "../server/backend_contract.js";
+import { BROWSER_SANDBOX } from "../server/browser_resources.js";
 
 // The API over real HTTP with the Python helper replaced by a stub: routing,
 // auth gating, body validation and the screen delta protocol.
@@ -178,6 +179,29 @@ test("download=1 serves a Browser page unrewritten as an attachment", async () =
     // Without the token or the cookie the download is refused like any resource.
     query.set("access", "nope");
     assert.equal((await fetch(`${base}/api/url-resource?${query}`)).status, 401);
+  });
+});
+
+test("proxied pages carry the Browser frame's sandbox, so they never run as the dock's origin", async () => {
+  await withApp(async ({ api, dir }) => {
+    const filePath = path.join(dir, "page.html");
+    await writeFile(filePath, "<!doctype html><script>1</script>");
+    await writeFile(path.join(dir, "image.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>1</script></svg>");
+    const { targets } = await (await api("/api/targets")).json();
+    const local = targets.find((target) => target.transport === "local").id;
+    const file = `file://${filePath}`;
+    for (const route of [
+      `/p/${local}/x/file/-${filePath}`,
+      `/p/${local}/x/file/-${path.join(dir, "image.svg")}`,
+      `/p/${local}/x/http/site.example/page.html`,
+      `/api/url-resource?${new URLSearchParams({ targetId: local, url: file })}`
+    ]) {
+      const response = await api(route);
+      assert.equal(response.status, 200, route);
+      assert.equal(response.headers.get("content-security-policy"), `sandbox ${BROWSER_SANDBOX}`, route);
+    }
+    const page = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+    assert.ok(page.includes(`sandbox="${BROWSER_SANDBOX}"`), "the frame's own sandbox attribute matches");
   });
 });
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.1
+
+- Browser: proxied pages carry the drawer's sandbox in a `Content-Security-Policy` header. A proxy URL opened outside the drawer, for example by a link on another site that names a target id, ran that page's scripts as the dock's own origin, with access to every terminal.
+
 ## v1.3.0
 
 - Projects view (folder icon): agent sessions grouped by project, each with its role, pane and live title; a member that no longer exists shows as stale. Open all shows every live member as split views in Scratch; + Pane adds the focused view; members and projects can be removed. Terminal Dock records only the organisation; a project's notes and the members' conversation stay in the project.

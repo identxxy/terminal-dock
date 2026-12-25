@@ -59,8 +59,14 @@ function guessResourceContentType(filePath) {
   return RESOURCE_MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream";
 }
 
+// The Browser frame's sandbox attribute (public/index.html), repeated on every
+// proxied response: a proxied page opened outside the frame, for example by a link
+// from another site, would otherwise run its scripts as the dock's own origin.
+const BROWSER_SANDBOX = "allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-scripts";
+
 function browserResourceHeaders(data, url, extraHeaders = {}) {
   return {
+    "Content-Security-Policy": `sandbox ${BROWSER_SANDBOX}`,
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, X-KRD-Final-URL, X-KRD-Truncated",
     "Cross-Origin-Resource-Policy": "cross-origin",
@@ -197,6 +203,7 @@ async function serveLocalFileResource(request, response, target, url, accessToke
 }
 
 module.exports = {
+  BROWSER_SANDBOX,
   RESOURCE_MIME_TYPES,
   browserResourceHeaders,
   decodeFetchedResource,
