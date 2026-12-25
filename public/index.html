@@ -10,7 +10,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="stylesheet" href="/styles.css?v=1.3.3" />
+    <link rel="stylesheet" href="/styles.css?v=1.4.0-12" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -18,59 +18,65 @@
         <div class="brand-block">
           <img class="brand-mark" src="/icon.svg" alt="" width="28" height="28" />
           <div>
-            <p class="eyebrow">Terminal Dock · v1.3.2</p>
+            <p class="eyebrow">Terminal Dock · v1.4.0</p>
             <h1>Remote Terminal Workbench</h1>
           </div>
           <p class="host-stats" id="hostStats" hidden></p>
         </div>
 
-        <div class="topbar-controls">
-          <div class="view-controls" aria-label="View controls">
-            <div class="segmented-control font-control" aria-label="Font size">
-              <button class="toolbar-button" id="decreaseFontBtn" type="button" title="Decrease font size">A-</button>
-              <span class="font-size-value" id="fontSizeValue" title="Font size">13px</span>
-              <button class="toolbar-button" id="increaseFontBtn" type="button" title="Increase font size">A+</button>
-            </div>
-
-            <label class="theme-control" title="Theme">
-              <span class="theme-dot" aria-hidden="true"></span>
-              <select id="themeSelect" aria-label="Theme">
-                <optgroup label="Dark">
-                  <option value="dark">Dark</option>
-                  <option value="graphite">Graphite</option>
-                  <option value="nord">Nord</option>
-                  <option value="mocha">Catppuccin Mocha</option>
-                  <option value="tokyo">Tokyo Night</option>
-                  <option value="gruvbox">Gruvbox</option>
-                  <option value="rosepine">Rosé Pine</option>
-                  <option value="cyberpunk-dark">Cyberpunk 2077 Dark</option>
-                </optgroup>
-                <optgroup label="Light">
-                  <option value="light">Light</option>
-                  <option value="latte">Catppuccin Latte</option>
-                  <option value="solarized">Solarized Light</option>
-                  <option value="cyberpunk-light">Cyberpunk 2077 Light</option>
-                </optgroup>
-              </select>
-            </label>
-
-            <button class="layout-lock" id="resizeToggle" type="button" aria-pressed="false" title="Layout locked. Click to allow dragging the sidebar and bottom panel edges.">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3" y="11" width="18" height="11" rx="2"></rect>
-                <path class="lock-closed" d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                <path class="lock-open" d="M7 11V7a5 5 0 0 1 9.9-1"></path>
-              </svg>
-              <span id="resizeLabel">Locked</span>
-            </button>
-          </div>
-
-        </div>
-
         <div class="topbar-actions">
-          <span class="auth-device-label" id="authDeviceLabel" hidden></span>
-          <button class="ghost-button" id="logoutBtn" type="button" hidden>Sign Out</button>
           <button class="ghost-button" id="reloadSessionsBtn" type="button">Refresh</button>
           <button class="secondary-button" id="connectTargetBtn" type="button">Connect</button>
+          <div class="editor-menu app-menu" id="appMenu">
+            <button class="ghost-button editor-menu-button" id="appMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Settings" title="Settings">
+              <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="3.2"></circle>
+                <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"></path>
+              </svg>
+            </button>
+            <div class="editor-menu-popover" id="appMenuPopover" role="menu" hidden>
+              <div class="app-menu-row">
+                <span>Text size</span>
+                <div class="segmented-control font-control" aria-label="Font size">
+                  <button class="toolbar-button" id="decreaseFontBtn" type="button" title="Decrease font size">A-</button>
+                  <span class="font-size-value" id="fontSizeValue" title="Font size">13px</span>
+                  <button class="toolbar-button" id="increaseFontBtn" type="button" title="Increase font size">A+</button>
+                </div>
+              </div>
+              <div class="app-menu-row">
+                <span>Theme</span>
+                <label class="theme-control" title="Theme">
+                  <span class="theme-dot" aria-hidden="true"></span>
+                  <select id="themeSelect" aria-label="Theme">
+                    <optgroup label="Dark">
+                      <option value="dark">Dark</option>
+                      <option value="graphite">Graphite</option>
+                      <option value="nord">Nord</option>
+                      <option value="mocha">Catppuccin Mocha</option>
+                      <option value="tokyo">Tokyo Night</option>
+                      <option value="gruvbox">Gruvbox</option>
+                      <option value="rosepine">Rosé Pine</option>
+                      <option value="cyberpunk-dark">Cyberpunk 2077 Dark</option>
+                    </optgroup>
+                    <optgroup label="Light">
+                      <option value="light">Light</option>
+                      <option value="latte">Catppuccin Latte</option>
+                      <option value="solarized">Solarized Light</option>
+                      <option value="cyberpunk-light">Cyberpunk 2077 Light</option>
+                    </optgroup>
+                  </select>
+                </label>
+              </div>
+              <div class="app-menu-row">
+                <span>Panel edges</span>
+                <button class="ghost-button app-menu-toggle" id="resizeToggle" type="button" aria-pressed="false"><span id="resizeLabel">Locked</span></button>
+              </div>
+              <div class="app-menu-row app-menu-account">
+                <span class="auth-device-label" id="authDeviceLabel" hidden></span>
+                <button class="ghost-button" id="logoutBtn" type="button" hidden>Sign Out</button>
+              </div>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -101,14 +107,6 @@
             </svg>
             <span class="sr-only">Layouts</span>
           </button>
-          <button class="activity-item" id="showProjectsViewBtn" type="button" data-view="projects" aria-label="Projects view" title="Projects">
-            <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-              <path d="M8 13h8"></path>
-              <path d="M8 16.5h5"></path>
-            </svg>
-            <span class="sr-only">Projects</span>
-          </button>
           <button class="activity-item" id="showHarborViewBtn" type="button" data-view="harbor" aria-label="Harbor view" title="Harbor">
             <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <circle cx="12" cy="5" r="2"></circle>
@@ -118,15 +116,6 @@
             </svg>
             <span class="sr-only">Harbor</span>
           </button>
-          <button class="activity-item activity-bottom" id="showBrowserViewBtn" type="button" data-view="browser" aria-label="Browser view" title="Browser">
-            <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M3 12h18"></path>
-              <path d="M12 3a13.5 13.5 0 0 1 0 18"></path>
-              <path d="M12 3a13.5 13.5 0 0 0 0 18"></path>
-            </svg>
-            <span class="sr-only">Browser</span>
-          </button>
         </nav>
 
         <aside class="primary-sidebar" id="primarySidebar">
@@ -134,8 +123,8 @@
             <div class="sidebar-head">
               <button class="mobile-back-button" id="mobileBackToConnectBtn" type="button">‹ Connect</button>
               <div>
-                <p class="section-kicker">Sessions</p>
-                <h2>Session Explorer</h2>
+                <h2>Sessions</h2>
+                <p class="sidebar-sub" id="sessionSummary">Connect to list the panes.</p>
                 <p class="host-stats sessions-host-stats" id="sessionsHostStats" hidden></p>
               </div>
               <div class="sidebar-head-actions">
@@ -150,10 +139,6 @@
               <select id="socketSelect"></select>
             </label>
 
-            <div class="status-panel subtle" id="sessionSummary">
-              Connected sessions, windows, and panes appear here.
-            </div>
-
             <div class="session-tree scroll-panel" id="sessionTree"></div>
           </section>
 
@@ -161,8 +146,7 @@
             <div class="sidebar-head">
               <button class="mobile-back-button" id="mobileBackFromLayoutsBtn" type="button">‹ Back</button>
               <div>
-                <p class="section-kicker">Layouts</p>
-                <h2>Saved Layouts</h2>
+                <h2>Layouts</h2>
               </div>
               <div class="sidebar-head-actions">
                 <button class="icon-button" id="reloadLayoutsBtn" type="button" aria-label="Reload layouts">↻</button>
@@ -182,26 +166,10 @@
             <div class="layout-list scroll-panel" id="layoutList"></div>
           </section>
 
-          <section class="sidebar-view" id="projectsSidebarView" hidden>
-            <div class="sidebar-head">
-              <div>
-                <p class="section-kicker">Projects</p>
-                <h2>Agent Teams</h2>
-              </div>
-              <div class="sidebar-head-actions">
-                <button class="ghost-button head-text-button" id="newProjectBtn" type="button" title="Create a project">New</button>
-                <button class="icon-button" id="reloadProjectsBtn" type="button" aria-label="Reload projects">↻</button>
-              </div>
-            </div>
-
-            <div class="project-list scroll-panel" id="projectsList"></div>
-          </section>
-
           <section class="sidebar-view" id="harborSidebarView" hidden>
             <div class="sidebar-head">
               <div>
-                <p class="section-kicker">Harbor</p>
-                <h2>Shared Agents</h2>
+                <h2>Harbor</h2>
               </div>
               <div class="sidebar-head-actions">
                 <button class="icon-button" id="reloadHarborBtn" type="button" aria-label="Reload Harbor">↻</button>
@@ -216,36 +184,18 @@
           <section class="sidebar-view ssh-sidebar-view" id="sshSidebarView">
             <div class="sidebar-head">
               <div>
-                <p class="section-kicker">Connection Targets</p>
                 <h2>Connect</h2>
               </div>
               <div class="sidebar-head-actions">
                 <button class="ghost-button head-text-button mobile-only-button" id="mobileLayoutsBtn" type="button">Layouts</button>
+                <button class="ghost-button head-text-button" id="newTargetBtn" type="button" title="Add a machine or terminal to connect to">New</button>
                 <button class="icon-button" id="reloadTargetsBtn" type="button" aria-label="Reload targets">↻</button>
               </div>
             </div>
 
-            <section class="ssh-target-summary">
-              <label class="target-picker">
-                <span>Active Target</span>
-                <select id="targetSelect"></select>
-              </label>
-              <div class="summary-actions">
-                <button class="primary-button mobile-connect-button" id="mobileConnectTargetBtn" type="button">Connect</button>
-                <button class="secondary-button" id="testTargetBtn" type="button">Test</button>
-                <button class="ghost-button" id="newTargetBtn" type="button">New</button>
-              </div>
-            </section>
+            <div class="saved-targets scroll-panel" id="savedTargets"></div>
 
-            <section class="settings-section target-list-section">
-              <div class="section-row-head">
-                <span>Saved Targets</span>
-                <small>local / ssh</small>
-              </div>
-              <div class="saved-targets scroll-panel" id="savedTargets"></div>
-            </section>
-
-            <form id="targetForm" class="target-form">
+            <form id="targetForm" class="target-form" hidden>
               <section class="settings-section connection-section">
                 <div class="section-row-head">
                   <span>Connection</span>
@@ -311,13 +261,13 @@
               </section>
 
               <div class="sidebar-sticky-actions">
-                <button class="secondary-button" id="saveTargetBtn" type="submit">Save Target</button>
+                <button class="ghost-button" id="cancelTargetBtn" type="button">Cancel</button>
+                <button class="ghost-button" id="testTargetBtn" type="button">Test</button>
+                <button class="secondary-button" id="saveTargetBtn" type="submit">Save</button>
               </div>
             </form>
 
-            <div class="status-panel" id="targetStatus">
-              Target settings are saved locally. Local controls kitty on this machine; SSH controls the target host through the remote helper.
-            </div>
+            <div class="status-panel" id="targetStatus"></div>
           </section>
         </aside>
 
@@ -334,6 +284,25 @@
               </div>
               <div class="editor-tools">
                 <button class="mode-button mobile-width-button" id="mobileTerminalWidthBtn" type="button" aria-pressed="false">Fit</button>
+                <div class="segmented-control view-switch" role="group" aria-label="Pane view">
+                  <button class="mode-button" id="chatViewBtn" type="button" aria-pressed="false" title="Chat: the agent's conversation, from its session file">
+                    <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v11H10l-4 4v-4H4z"></path></svg><span>Chat</span>
+                  </button>
+                  <button class="mode-button" id="allTextModeBtn" type="button" aria-pressed="false" title="Transcript: this pane's text with its scrollback, scrolled in the browser">
+                    <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5h14M5 10h14M5 15h14M5 20h8"></path></svg><span>Transcript</span>
+                  </button>
+                  <button class="mode-button" id="screenModeBtn" type="button" aria-pressed="false" title="Screen: the live window as the terminal shows it; swipes and the wheel scroll the pane itself">
+                    <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m7 9 3 3-3 3M12 15h5"></path></svg><span>Screen</span>
+                  </button>
+                </div>
+                <button class="ghost-button editor-split-button history-rail-button browser-rail-button" id="showBrowserViewBtn" type="button" aria-pressed="false" aria-label="Browser list" title="Browser: show or hide the pages opened in it">
+                  <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <path d="M3 12h18"></path>
+                    <path d="M12 3a13.5 13.5 0 0 1 0 18"></path>
+                    <path d="M12 3a13.5 13.5 0 0 0 0 18"></path>
+                  </svg>
+                </button>
                 <button class="ghost-button editor-split-button history-rail-button" id="historyRailBtn" type="button" aria-pressed="true" title="History: show or hide the inputs sent to this pane">
                   <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path d="M4 6h10M4 12h7M4 18h10"></path>
@@ -357,12 +326,6 @@
                         <select id="themeSelectMobile" aria-label="Theme"></select>
                       </label>
                     </div>
-                    <p class="special-key-group-label">View</p>
-                    <div class="segmented-control editor-mode-control" aria-label="Pane view">
-                      <button class="mode-button active" id="allTextModeBtn" type="button" aria-pressed="true">Transcript</button>
-                      <button class="mode-button" id="screenModeBtn" type="button" aria-pressed="false">Screen</button>
-                    </div>
-                    <p class="editor-menu-hint">Transcript: this pane's text with its scrollback, scrolled in the browser. Screen: the live window as the terminal shows it, every pane in place; swipes and the wheel scroll the pane itself. Full-screen apps always use Screen.</p>
                     <p class="special-key-group-label">tmux pane size</p>
                     <label class="toggle editor-menu-toggle">
                       <input id="autoFitToggle" type="checkbox" checked />
@@ -394,30 +357,24 @@
                     <path d="m6 17 4.5-4.5 3.5 3.5 2-2 2.5 3"></path>
                   </svg>
                 </button>
+                <span class="quick-keys" id="quickKeys"></span>
                 <div class="special-key-menu" id="specialKeyMenu">
-                  <button class="ghost-button key-menu-button composer-tool-button" id="specialKeyMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Send a special key">
+                  <button class="ghost-button key-menu-button composer-tool-button" id="specialKeyMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Keys and ways to send">
                     <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                       <rect x="2.5" y="6" width="19" height="12" rx="2"></rect>
                       <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M6 14h.01M9 14h6M17.5 14h.01"></path>
                     </svg>
                     <span>Keys</span>
                   </button>
-                  <div class="special-key-popover" id="specialKeyMenuPopover" role="menu" hidden></div>
+                  <div class="special-key-popover scroll-panel" id="specialKeyMenuPopover" role="menu" hidden>
+                    <div id="specialKeyList"></div>
+                    <section class="special-key-group">
+                      <p class="special-key-group-label">Send</p>
+                      <button class="special-key-item" id="sendRawTextBtn" type="button" role="menuitem"><span>Send the text without Enter</span><kbd>Alt+Enter</kbd></button>
+                    </section>
+                  </div>
                 </div>
-                <button class="ghost-button composer-tool-button" id="sendRawTextBtn" type="button" title="Send the text without a trailing Enter (Alt+Enter)">
-                  <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M4 7h16M4 12h11M4 17h7"></path>
-                    <path d="m16 14 4 3-4 3"></path>
-                  </svg>
-                  <span>No ⏎</span>
-                </button>
-                <button class="ghost-button composer-tool-button" id="liveKeysToggle" type="button" aria-pressed="false" title="Live keys: send every keystroke to the pane as you type, like a terminal">
-                  <svg class="image-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M4 18V6M8 12h12"></path>
-                    <path d="m16 8 4 4-4 4"></path>
-                  </svg>
-                  <span>Live</span>
-                </button>
+                <button class="ghost-button composer-tool-button" id="liveKeysToggle" type="button" aria-pressed="false" title="Live typing: every key you press goes straight to the pane, like at the terminal"><span>Live</span></button>
               </div>
               <div class="composer-stack" id="composerStack">
                 <div class="upload-queue" id="uploadQueue" hidden></div>
@@ -425,7 +382,7 @@
                 <div class="chat-input-row">
                   <label class="composer-field">
                     <span class="sr-only">Send text</span>
-                    <textarea id="sendTextInput" rows="1" placeholder="Enter sends · Shift+Enter newline · Alt+Enter sends without ⏎"></textarea>
+                    <textarea id="sendTextInput" rows="1" placeholder="Enter sends · Shift+Enter for a new line"></textarea>
                   </label>
                   <button class="primary-button chat-send-button" id="sendTextBtn" type="submit" aria-label="Send" title="Send (Enter)">
                     <svg class="send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -495,6 +452,7 @@
             <div class="preview-head-actions">
               <button class="mobile-back-button mobile-browser-back-button" id="mobileBrowserBackBtn" type="button">‹ Terminal</button>
               <button class="ghost-button head-text-button mobile-only-button" id="mobileReportsBtn" type="button" title="Report list">Reports</button>
+              <a class="icon-button" id="previewTabLink" target="_blank" rel="noopener" href="/view.html" aria-label="Open in a new tab" title="Open in a new tab" hidden>↗</a>
               <button class="icon-button" id="downloadPreviewBtn" type="button" aria-label="Download this page" title="Download this page as the target serves it">⬇</button>
               <button class="icon-button" id="pinBrowserBtn" type="button" aria-label="Pin Browser" aria-pressed="false">📌</button>
               <button class="icon-button" id="closePreviewBtn" type="button" aria-label="Hide Browser">×</button>
@@ -518,8 +476,8 @@
             class="preview-frame"
             id="urlPreviewFrame"
             title="Embedded browser"
-            sandbox="allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-scripts"
-            allow="autoplay; fullscreen; xr-spatial-tracking"
+            sandbox="allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-scripts"
+            allow="autoplay; clipboard-read; clipboard-write; fullscreen; xr-spatial-tracking"
             allowfullscreen
           ></iframe>
         </aside>
@@ -556,10 +514,10 @@
       <div class="auth-toast" id="authToast" hidden></div>
     </div>
 
-    <script src="/modules/browser-utils.js?v=0.2.2"></script>
+    <script src="/modules/browser-utils.js?v=1.4.0"></script>
     <script src="/modules/mobile-utils.js?v=0.2.2"></script>
     <script src="/modules/preview-history.js?v=0.2.1"></script>
-    <script src="/modules/composer-utils.js?v=1.1.2"></script>
+    <script src="/modules/composer-utils.js?v=1.4.0"></script>
     <script src="/modules/pane-tree.js?v=0.2.1"></script>
     <script src="/modules/layout-utils.js?v=0.3.0"></script>
     <script src="/modules/resize-utils.js?v=0.3.0"></script>
@@ -568,26 +526,29 @@
     <script src="/modules/input-history.js?v=1.3.3"></script>
     <script src="/modules/pane-order.js?v=1.1.2"></script>
     <script src="/modules/pane-fit.js?v=1.1.3"></script>
+    <script src="/modules/markdown.js?v=1.4.0"></script>
+    <script src="/modules/conversation.js?v=1.4.0-4"></script>
     <!-- app/*.js share one global scope; main.js runs init(). Order matters only for core.js first and main.js last. -->
-    <script src="/app/core.js?v=1.3.3"></script>
+    <script src="/app/core.js?v=1.4.0-6"></script>
     <script src="/app/debug.js?v=1.1.1"></script>
-    <script src="/app/preferences.js?v=1.3.0"></script>
-    <script src="/app/mobile.js?v=1.1.3"></script>
-    <script src="/app/shell.js?v=1.3.0"></script>
-    <script src="/app/browser.js?v=1.2.2"></script>
-    <script src="/app/screen.js?v=1.1.6"></script>
-    <script src="/app/composer.js?v=1.1.5"></script>
+    <script src="/app/preferences.js?v=1.4.0-3"></script>
+    <script src="/app/mobile.js?v=1.4.0"></script>
+    <script src="/app/shell.js?v=1.4.0-4"></script>
+    <script src="/app/browser.js?v=1.4.0"></script>
+    <script src="/app/screen.js?v=1.4.0-4"></script>
+    <script src="/app/composer.js?v=1.4.0-3"></script>
     <script src="/app/upload-queue.js?v=1.1.0"></script>
-    <script src="/app/targets.js?v=1.3.3"></script>
-    <script src="/app/sessions.js?v=1.3.3"></script>
-    <script src="/app/session-drag.js?v=1.3.0-3"></script>
-    <script src="/app/history.js?v=1.3.3"></script>
+    <script src="/app/targets.js?v=1.4.0-2"></script>
+    <script src="/app/sessions.js?v=1.4.0-5"></script>
+    <script src="/app/session-drag.js?v=1.4.0"></script>
+    <script src="/app/history.js?v=1.4.0"></script>
+    <script src="/app/chat.js?v=1.4.0-6"></script>
     <script src="/app/host-stats.js?v=1.1.3"></script>
-    <script src="/app/views.js?v=1.3.3"></script>
+    <script src="/app/views.js?v=1.4.0-3"></script>
     <script src="/app/layouts.js?v=1.2.1"></script>
-    <script src="/app/live.js?v=1.1.1"></script>
+    <script src="/app/live.js?v=1.4.0"></script>
     <script src="/app/harbor.js?v=1.3.3"></script>
-    <script src="/app/projects.js?v=1.3.3-2"></script>
-    <script src="/app/main.js?v=1.3.0-3"></script>
+    <script src="/app/projects.js?v=1.4.0-2"></script>
+    <script src="/app/main.js?v=1.4.0-2"></script>
   </body>
 </html>

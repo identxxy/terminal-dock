@@ -7,6 +7,7 @@ const {
   SPECIAL_KEY_GROUPS,
   flattenSpecialKeys,
   getSpecialKeyById,
+  specialKeysFor,
   shouldSendWithoutEnterOnKeydown,
   getLiveKeyOnKeydown,
   getPassthroughKeyOnKeydown,
@@ -79,6 +80,24 @@ test("special key lookup returns kitty key payloads, chords and repeats", () => 
   assert.deepEqual([getSpecialKeyById("claude-esc-esc").key, getSpecialKeyById("claude-esc-esc").repeat], ["escape", 2]);
   assert.equal(getSpecialKeyById("ctrl-d-twice").repeat, 2);
   assert.equal(getSpecialKeyById("missing"), null);
+});
+
+test("a pane's keys are those of its program; the rest is one step away", () => {
+  const ids = (groups) => groups.flatMap((group) => group.keys.map((item) => item.id));
+  const claude = specialKeysFor("claude");
+  assert.deepEqual(claude.quick.map((item) => [item.id, item.short, item.key]), [["escape", "Stop", "escape"], ["claude-shift-tab", "Mode", "shift+tab"]]);
+  assert.deepEqual(claude.main.map((group) => group.label), ["Claude Code"]);
+  assert.deepEqual(claude.more.map((group) => group.label), ["Terminal", "Line editing", "Navigation"]);
+  assert.ok(!ids(claude.main).includes("claude-shift-tab"), "a quick key is not repeated in the menu");
+
+  const chat = specialKeysFor("claude", { chat: true });
+  const hidden = ids(claude.main).filter((id) => !ids(chat.main).includes(id));
+  assert.deepEqual(hidden.sort(), ["claude-ctrl-o", "claude-ctrl-r", "claude-ctrl-t"]);
+
+  const shell = specialKeysFor("");
+  assert.deepEqual(shell.main.map((group) => group.label), ["Terminal"]);
+  assert.ok(ids(shell.more).includes("claude-ctrl-b") && ids(shell.more).includes("codex-tab"), "an agent behind ssh stays reachable");
+  assert.deepEqual(specialKeysFor("other").main.map((group) => group.label), ["Terminal"]);
 });
 
 test("arrow keys and Esc pass through to the pane only while the composer is empty and unmodified", () => {

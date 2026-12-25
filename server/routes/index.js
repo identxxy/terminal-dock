@@ -2,7 +2,9 @@ const { sendJson } = require("../http_utils");
 
 // A route is { method, path | match(requestUrl), auth, handler }. `auth` is
 // "none" (login endpoints), "session" (device cookie) or "resource" (session
-// cookie or a signed preview access token for Browser frame resources).
+// cookie or a signed preview access token for Browser frame resources) or
+// "token" (that token only: another site's page can make the browser send the
+// cookie, but it cannot know the token).
 // Handlers get (context, request, response, requestUrl) and send the response.
 function collectRoutes(context) {
   return [
@@ -35,8 +37,8 @@ function createApiHandler(context) {
         return;
       }
       if (route.auth !== "none") {
-        const resourceAccess = route.auth === "resource" && context.hasPreviewResourceAccess(requestUrl);
-        if (!resourceAccess && !(await context.authenticate(request))) {
+        const resourceAccess = route.auth !== "session" && await context.previewResourceHolder(request, requestUrl);
+        if (!resourceAccess && (route.auth === "token" || !(await context.authenticate(request)))) {
           sendJson(response, 401, { error: "Authentication required." });
           return;
         }

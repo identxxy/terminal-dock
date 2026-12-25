@@ -49,7 +49,7 @@
     if (accessToken) {
       const parsed = new URL(url);
       const scheme = parsed.protocol.replace(/:$/, "");
-      return `/p/${encodeURIComponent(targetId)}/${accessToken}/${scheme}/${parsed.host || "-"}${parsed.pathname}${parsed.search}`;
+      return `/p/${encodeURIComponent(targetId)}/${accessToken}/${scheme}/${parsed.host || "-"}${parsed.pathname}${parsed.search}${parsed.hash}`;
     }
 
     const params = new URLSearchParams({
@@ -87,12 +87,70 @@
     return new URL(`https://${value}`).href;
   }
 
-  global.KRDBrowserUtils = {
+  // Hosts the viewer's browser cannot reach on its own, so the target fetches
+  // them: loopback, RFC 1918, link-local, CGNAT/Tailscale, ULA IPv6, bare
+  // hostnames and the usual private suffixes. Self-contained: url_proxy.js also
+  // puts its source into proxied pages.
+  function isPrivateHost(hostname) {
+    const host = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host || host === "localhost" || host === "0.0.0.0" || host === "::1") {
+      return true;
+    }
+    if ([".local", ".localhost", ".lan", ".internal", ".home.arpa", ".ts.net", ".localdomain"].some((suffix) => host.endsWith(suffix))) {
+      return true;
+    }
+    if (!host.includes(".") && !host.includes(":")) {
+      return true;
+    }
+    const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (v4) {
+      const [a, b] = [Number(v4[1]), Number(v4[2])];
+      return (
+        a === 10 ||
+        a === 127 ||
+        (a === 192 && b === 168) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 169 && b === 254) ||
+        (a === 100 && b >= 64 && b <= 127)
+      );
+    }
+    return host.includes(":") && /^(fc|fd|fe[89ab])/i.test(host);
+  }
+
+  // The address of a page in a tab of its own: view.html for what only the
+  // target can read, a public page's own URL otherwise.
+  function pageTabUrl(url, targetId) {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "file:" && !isPrivateHost(parsed.hostname)) {
+      return parsed.href;
+    }
+    return `/view.html?${new URLSearchParams({ target: targetId, url: parsed.href })}`;
+  }
+
+  // False when the browser blocked the pop-up. The new page gets no handle on this one.
+  function openPageTab(url, targetId, asWindow = false) {
+    const opened = global.open(pageTabUrl(url, targetId), "_blank", asWindow ? "popup,width=1200,height=860" : "");
+    if (opened) {
+      opened.opener = null;
+    }
+    return Boolean(opened);
+  }
+
+  const api = {
     createPreviewResourceUrl,
     escapeAttribute,
     escapeHtml,
+    isPrivateHost,
     linkifyTerminalText,
     normalizeBrowserUrl,
+    openPageTab,
+    pageTabUrl,
     trimUrlPunctuation
   };
-})(window);
+
+  global.KRDBrowserUtils = api;
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})(typeof window !== "undefined" ? window : globalThis);

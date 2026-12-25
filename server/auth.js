@@ -366,8 +366,21 @@ async function authenticateSession(manager, cookieHeader) {
   }
 
   return {
-    device: publicDevice(device)
+    device: publicDevice(device),
+    holder: `${device.id}.${sessionHash}`
   };
+}
+
+// Whether the login a page token was issued to (`holder` above) still stands.
+async function isHolderSignedIn(manager, holder) {
+  const [deviceId, sessionHash] = String(holder || "").split(".");
+  const store = await manager.read();
+  const device = store.devices.find((candidate) => candidate.id === deviceId);
+  if (!device || device.revokedAt || !sessionHash) {
+    return false;
+  }
+  pruneExpiredSessions(device);
+  return getActiveSessions(device).some((session) => safeEqual(sessionHash, session.hash));
 }
 
 async function clearSession(manager, cookieHeader) {
@@ -436,6 +449,7 @@ module.exports = {
   clearSession,
   createAuthManager,
   createDeviceToken,
+  isHolderSignedIn,
   listDevices,
   parseSessionCookie,
   publicDevice,

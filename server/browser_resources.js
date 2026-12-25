@@ -62,7 +62,7 @@ function guessResourceContentType(filePath) {
 // The Browser frame's sandbox attribute (public/index.html), repeated on every
 // proxied response: a proxied page opened outside the frame, for example by a link
 // from another site, would otherwise run its scripts as the dock's own origin.
-const BROWSER_SANDBOX = "allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-scripts";
+const BROWSER_SANDBOX = "allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-scripts";
 
 function browserResourceHeaders(data, url, extraHeaders = {}) {
   return {

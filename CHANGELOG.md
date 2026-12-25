@@ -1,10 +1,21 @@
 # Changelog
 
-## Unreleased
+## v1.4.0
 
+- Chat view: a tmux pane running Claude Code opens as its conversation instead of its terminal: prompts, replies as formatted Markdown, and each run of tool calls folded into one line that opens to the calls and their input and output. It is read from Claude Code's session file on the target host (found through td-hook), so it does not depend on the pane's width or scrollback, and Chat never resizes the pane. A permission prompt, question or picker open in the terminal is shown below the conversation with keys to answer it, and so is the input box while live keys are on. History lists the prompts of the whole session and jumps to any of them. `Transcript` or `Screen` returns that one pane to its terminal; panes without a session keep the terminal view. A folded run of calls also names its latest one. Claude Code's status line stays at the bottom, in its colours.
+- Keys: the menu lists only the keys of the program in the pane, named by what they do, instead of 48 buttons for everything. `Stop` and `Mode` (with the current permission mode) are beside the composer for an agent, `Ctrl+C`, `Tab` and `↑` for a shell; line editing and navigation are under `More keys`. `No ⏎` moved into the menu; `Live` stays beside it.
+- Sessions: two-line cards with the agent's state as a dot (working, waiting, idle), so more than twice as many fit. `+` and `×` show on hover, on phones behind `⋯`. The view heads are one line, and on phones no longer run under their buttons.
+- The globe moved from the activity bar, where every other icon opens a view on the left, to the pane toolbar beside the History button: both open the right sidebar.
+- `Chat | Transcript | Screen` is one control in the pane toolbar. Text size, theme, the panel edge lock and Sign Out are behind a gear in the top bar.
+- Connect: a list of targets; pressing one connects to it. The settings form opens with `Edit` or `New`, and holds `Test`.
+- `list_sessions` (tmux) reports `agent` and `agent_status` per pane, from td-hook's record; `get_conversation` reports the permission `mode`.
 - History: entries are found again after the pane was resized. The echo is matched across wrapped rows at any width, only after a prompt sign, from the newest entry back; an entry that has left the scrollback shows as not located instead of pointing at the line it was once sent at, which also hid the entries after it.
 - Projects and Harbor: opening a pane is as fast as in Sessions. It shows the cached screen at once and asks only for what changed; before, the pane was looked up under an empty socket name, so the cache never matched, and the whole session list was fetched first.
-- Projects: each project shows how many of its agents are working out of all of them (`2/7`), with the other states in the tooltip.
+- Projects are part of Sessions: the list is grouped by project, each with its count of working agents (`2/7`), roadmap and actions, and ends with `Other sessions`, the panes of no project. A card shows its role; its `⋯` adds it to a project, removes it or kills the pane. Groups fold, and phones have them too. The Projects view is gone.
+- Browser: a page opens in a tab of its own with `↗` in the drawer head, or with Ctrl/Cmd or middle click on any link (Shift for a window): terminal and Chat text, reports, roadmaps, links inside pages. The tab's address names the target and the page (`/view.html?target=…&url=…`), so back, forward, reload and bookmarks work, also after the dock restarts. A link from another site asks before it opens a page.
+- Browser: `http://` services on the target (Jupyter, viser, TensorBoard, a dev server) work, in the drawer and in a tab, through the tailnet and through a public tunnel alike. The dock passes on every method, streams and WebSockets (over `ssh -W` for SSH targets), keeps the service's cookies itself, and gives the sandboxed page what it lacks: workers, in-memory storage, `location.origin` URLs.
+- Browser: a page's inline scripts are no longer rewritten. A string such as `"<b>"` after a name and `=` came out HTML-escaped, which broke some reports.
+- Browser: downloads started by a page are allowed. A page token covers a site's whole origin and lasts a day for `http(s)`; for files it is still the directory and two hours. It ends with the login it was issued to: after signing out or revoking a device its open pages, and their WebSockets, stop. One issued on the tailnet port does not work through the public address.
 
 ## v1.3.2
 

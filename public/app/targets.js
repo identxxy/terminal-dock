@@ -73,73 +73,67 @@ function writeTargetForm(target) {
   syncTargetTransportFormState();
 }
 
-function renderTargetSelect() {
+function renderSavedTargets() {
+  updateStatusBar();
   if (!state.targets.length) {
-    elements.targetSelect.innerHTML = `<option value="">No saved targets</option>`;
-    elements.targetSelect.disabled = true;
+    elements.savedTargets.innerHTML = `<p class="empty-note">No targets yet. New adds one.</p>`;
     return;
   }
-
-  elements.targetSelect.disabled = false;
-  elements.targetSelect.innerHTML = state.targets
-    .map((target) => {
-      const selected = target.id === state.selectedTargetId ? "selected" : "";
-      const connectionLabel = getTargetConnectionLabel(target);
-      return `
-        <option value="${escapeAttribute(target.id)}" ${selected}>
-          ${escapeHtml(target.name)} · ${escapeHtml(connectionLabel)}
-        </option>
-      `;
-    })
-    .join("");
-
-  elements.targetSelect.value = state.selectedTargetId;
-  updateStatusBar();
+  elements.savedTargets.innerHTML = state.targets.map((target) => `
+    <div class="target-row ${target.id === state.selectedTargetId ? "selected" : ""}">
+      <button class="target-chip" type="button" data-target-id="${escapeAttribute(target.id)}" aria-current="${target.id === state.selectedTargetId}">
+        <span>${escapeHtml(target.name)}</span>
+        <small>${escapeHtml(getTargetConnectionLabel(target))}</small>
+      </button>
+      <button class="ghost-button head-text-button" type="button" data-edit-target="${escapeAttribute(target.id)}" aria-label="Edit ${escapeAttribute(target.name)}">Edit</button>
+    </div>
+  `).join("");
 }
 
-function renderSavedTargets() {
-  if (!state.targets.length) {
-    elements.savedTargets.innerHTML = `<p class="empty-note">No saved targets yet.</p>`;
-    return;
+// The settings of one target, or of a new one; the list alone is enough otherwise.
+function setTargetFormOpen(open) {
+  elements.targetForm.hidden = !open;
+  if (open) {
+    elements.targetForm.scrollIntoView({ block: "nearest" });
+    elements.targetName.focus({ preventScroll: true });
   }
+}
 
-  elements.savedTargets.innerHTML = state.targets
-    .map((target) => {
-      const active = target.id === state.editingTargetId ? "active" : "";
-      const selected = target.id === state.selectedTargetId ? "selected" : "";
-      const connectionLabel = getTargetConnectionLabel(target);
-      return `
-        <button class="target-chip ${active} ${selected}" type="button" data-target-id="${target.id}">
-          <span>${escapeHtml(target.name)}</span>
-          <small>${escapeHtml(connectionLabel)}</small>
-        </button>
-      `;
-    })
-    .join("");
+function editTarget(targetId) {
+  cancelMobileAutoConnect({ suppress: true });
+  state.editingTargetId = targetId;
+  writeTargetForm(getEditingTarget());
+  elements.saveTargetBtn.textContent = "Save";
+  setTargetFormOpen(true);
+}
 
-  elements.savedTargets.querySelectorAll("[data-target-id]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const targetId = button.dataset.targetId;
-      state.selectedTargetId = targetId;
-      state.editingTargetId = targetId;
-      clearSessionSelection();
-      const target = getSelectedTarget();
-      writeTargetForm(target);
-      renderSavedTargets();
-      renderTargetSelect();
-      setTargetHealth("Ready to connect", "neutral");
-      await apiFetch("/api/targets/select", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetId })
-      });
-      setStatus(`Switched to ${target.name}; the top selector is synced.`, "neutral");
+async function switchTarget(targetId) {
+  cancelMobileAutoConnect({ suppress: true });
+  if (targetId !== state.selectedTargetId) {
+    state.selectedTargetId = targetId;
+    state.editingTargetId = targetId;
+    clearSessionSelection();
+    writeTargetForm(getSelectedTarget());
+    renderSavedTargets();
+    setTargetFormOpen(false);
+    await apiFetch("/api/targets/select", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetId })
     });
-  });
+  }
+  setTargetHealth("Connecting", "neutral");
+  await connectSelectedTarget();
+  if (!isMobileViewport()) {
+    state.activeSidebarView = "sessions";
+    applyUiState();
+  }
 }
 
 function renderSocketOptions(sockets, selectedSocket) {
   const safeSockets = sockets?.length ? sockets : [""];
+  // One socket is no choice.
+  elements.socketSelect.closest("label").hidden = safeSockets.length < 2;
   elements.socketSelect.innerHTML = safeSockets
     .map((socket) => {
       const label = socket || "Auto-select latest socket";
@@ -190,7 +184,6 @@ async function loadTargets() {
     ? previousEditing
     : state.selectedTargetId;
 
-  renderTargetSelect();
   renderSavedTargets();
   writeTargetForm(getEditingTarget() || getSelectedTarget());
   updateStatusBar();
@@ -207,8 +200,8 @@ async function saveTarget() {
   state.selectedTargetId = data.target.id;
   state.editingTargetId = data.target.id;
   await loadTargets();
-  renderTargetSelect();
-  setStatus(`Target ${data.target.name} saved. You can switch to it from the top selector.`, "success");
+  setTargetFormOpen(false);
+  setStatus(`Target ${data.target.name} saved.`, "success");
 }
 
 async function testTargetRequest(requestBody) {
@@ -268,8 +261,9 @@ function resetTargetDraft() {
   cancelMobileAutoConnect({ suppress: true });
   state.editingTargetId = "";
   writeTargetForm(DEFAULT_TARGET_FORM);
-  setTargetHealth("Ready to connect", "neutral");
-  setStatus("Creating a new target. Save it to make it available in the top selector.", "neutral");
+  elements.saveTargetBtn.textContent = "Add";
+  setTargetFormOpen(true);
+  setStatus("Creating a new target.", "neutral");
 }
 
 function bindTargetsEvents() {
@@ -299,9 +293,20 @@ function bindTargetsEvents() {
     resetTargetDraft();
   });
 
-  elements.mobileConnectTargetBtn.addEventListener("click", async () => {
+  elements.cancelTargetBtn.addEventListener("click", () => setTargetFormOpen(false));
+
+  elements.savedTargets.addEventListener("click", async (event) => {
+    const edit = event.target.closest("[data-edit-target]");
+    if (edit) {
+      editTarget(edit.dataset.editTarget);
+      return;
+    }
+    const chip = event.target.closest("[data-target-id]");
+    if (!chip) {
+      return;
+    }
     try {
-      await connectSelectedTarget();
+      await switchTarget(chip.dataset.targetId);
     } catch (error) {
       setTargetHealth("Connection failed", "danger");
       setStatus(error.message, "danger");
@@ -323,33 +328,6 @@ function bindTargetsEvents() {
       await connectSelectedTarget();
     } catch (error) {
       setTargetHealth("Connection failed", "danger");
-      setStatus(error.message, "danger");
-    }
-  });
-
-  elements.targetSelect.addEventListener("change", async () => {
-    state.selectedTargetId = elements.targetSelect.value;
-    state.editingTargetId = state.selectedTargetId;
-    clearSessionSelection();
-    const target = getSelectedTarget();
-
-    writeTargetForm(target);
-    renderSavedTargets();
-    setTargetHealth("Switching", "neutral");
-
-    try {
-      await apiFetch("/api/targets/select", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetId: state.selectedTargetId })
-      });
-      setStatus(`Switched to ${target.name}.`, "neutral");
-      await loadSessions({ forceRefresh: true, scrollToBottom: activeExtent() === "all" });
-      if (isMobileViewport()) {
-        setMobileScreen("sessions");
-      }
-    } catch (error) {
-      setTargetHealth("Switch failed", "danger");
       setStatus(error.message, "danger");
     }
   });

@@ -2,7 +2,7 @@ const { parseRequestBody, sendJson } = require("../http_utils");
 const { dockTarget } = require("../targets");
 const { withLivePanes } = require("../projects");
 
-// Projects view: the recorded projects joined with every host's live panes
+// Projects in the Sessions list: the recorded projects joined with every host's live panes
 // (ctx.listPanes, `td ls --json`). Agents and the project-member skill write
 // the record with scripts/project-admin.js.
 function hostAlias(target) {
@@ -31,7 +31,15 @@ module.exports = () => [
         ctx.listPanes(),
         ctx.targetStore.read().then((store) => store.targets)
       ]);
+      // Each agent's state by dock pane, for the cards of sessions in no project.
+      const agents = (hosts || []).flatMap((host) => {
+        const target = dockTarget(targets, host.host);
+        return target ? (host.sessions || []).flatMap((session) => session.panes || []).map((pane) => ({
+          targetId: target.id, windowId: Number(pane.id.slice(1)), status: pane.agent?.status || ""
+        })) : [];
+      });
       sendJson(response, 200, {
+        agents,
         projects: await Promise.all(withLivePanes(projects, hosts).map(async (project) => ({
           ...project,
           roadmap: await roadmapView(ctx, targets, project.roadmap),

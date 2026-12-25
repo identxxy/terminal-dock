@@ -1,6 +1,6 @@
 // Real-browser smoke for the workbench UI: layout lock, Browser drawer drag
 // and the right-edge handle, Layouts autosave with the 409 conflict path, the
-// Projects view (on a tmux target; split DECK_SESSION for two members), and
+// project groups in Sessions (on a tmux target; split DECK_SESSION for two members), and
 // the phone navigation stack. Drives Chrome over the DevTools protocol with
 // no dependencies and signs in with a real device token, so the flows go
 // through the real server.
@@ -445,7 +445,7 @@ async function desktopChecks() {
       return { name, split: onServer.leaves, stale: stale.status };
     });
 
-    await check("desktop: Projects lists live members, opens all, removes one, deletes", async () => {
+    await check("desktop: Sessions groups project members, opens all, removes one, deletes", async () => {
       // Members are the panes of the throwaway session (split it for two).
       const added = await page.eval(async (targetId, sessionName) => {
         const session = state.sessionTree.find((item) => item.title === sessionName);
@@ -458,41 +458,44 @@ async function desktopChecks() {
             throw new Error((await response.json()).error);
           }
         }
-        document.querySelector("#showProjectsViewBtn").click();
+        if (!state.sidebarVisible || state.activeSidebarView !== "sessions") document.querySelector("#showSessionsViewBtn").click();
         return paneIds.length;
       }, DECK_TARGET, DECK_SESSION);
       await page.eval(() => loadProjects());
-      await page.waitUntil(() => document.querySelectorAll('[data-project-id="smoke-project"] .project-member[data-state="live"]').length > 0, 30000);
-      const live = await page.eval(() => document.querySelectorAll('[data-project-id="smoke-project"] .project-member[data-state="live"]').length);
+      await page.waitUntil(() => document.querySelectorAll('[data-project-id="smoke-project"] .pane-item[data-window-id]').length > 0, 30000);
+      const live = await page.eval(() => document.querySelectorAll('[data-project-id="smoke-project"] .pane-item[data-window-id]').length);
       expect(live === added, "not every member shows as live", { live, added });
-      // Sessions: the card shows the project, and its + menu adds the pane to another one.
+      // The card's menu adds the pane to another project; it is then listed in both.
       const picked = await page.eval(async (sessionName) => {
         const session = state.sessionTree.find((item) => item.title === sessionName);
         const paneId = session.tabs[0].windows[0].id;
-        const card = () => document.querySelector(`#sessionTree [data-window-id="${paneId}"]`);
-        const badge = card()?.querySelector(".project-badge")?.textContent || "";
+        const cards = () => document.querySelectorAll(`#sessionTree [data-window-id="${paneId}"]`);
         await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "smoke-project-2" }) });
         await loadProjects();
-        card().querySelector("[data-project-pick]").click();
+        cards()[0].querySelector("[data-pane-menu]").click();
         const items = [...document.querySelectorAll(".project-pick-menu [data-pick-project]")].map((item) => `${item.dataset.pickProject}${item.disabled ? "(in)" : ""}`);
+        window.prompt = () => "second role";
         document.querySelector('.project-pick-menu [data-pick-project="smoke-project-2"]').click();
-        for (let tries = 0; tries < 100 && card()?.querySelectorAll(".project-badge").length !== 2; tries += 1) {
+        for (let tries = 0; tries < 100 && cards().length !== 2; tries += 1) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const badges = [...card().querySelectorAll(".project-badge")].map((item) => item.textContent);
+        const groups = [...cards()].map((card) => card.closest("[data-project-id]").dataset.projectId);
         await fetch("/api/projects/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "smoke-project-2" }) });
         await loadProjects();
-        return { badge, items, badges };
+        return { items, groups };
       }, DECK_SESSION);
-      expect(picked.badge === "smoke-project", "pane card has no project badge", picked);
-      expect(picked.items.includes("smoke-project(in)") && picked.badges.length === 2, "the + menu did not add the pane", picked);
-      await page.eval(() => document.querySelector('[data-project-id="smoke-project"] [data-project-action="open-all"]').click());
+      expect(picked.items.includes("smoke-project(in)") && picked.groups.join() === "smoke-project,smoke-project-2", "the card menu did not add the pane", picked);
+      const menu = (selector, item) => page.eval((control, pick) => {
+        document.querySelector(control).click();
+        document.querySelector(`.project-pick-menu ${pick}`).click();
+      }, selector, item);
+      await menu('[data-project-id="smoke-project"] [data-project-action="menu"]', '[data-pick-action="open-all"]');
       await page.waitUntil(`() => PANE_TREE.leaves(state.paneRoot).length === ${added}`, 10000);
       const opened = await page.eval(() => ({ leaves: PANE_TREE.leaves(state.paneRoot).length, layout: state.activeLayoutId }));
       expect(opened.layout === null, "Open all left Scratch", opened);
-      await page.eval(() => document.querySelector('[data-project-id="smoke-project"] [data-project-action="remove"]').click());
-      await page.waitUntil(`() => document.querySelectorAll('[data-project-id="smoke-project"] .project-member').length === ${added - 1}`, 30000);
-      await page.eval(() => document.querySelector('[data-project-id="smoke-project"] [data-project-action="delete"]').click());
+      await menu('[data-project-id="smoke-project"] [data-pane-menu]', "[data-pick-remove]");
+      await page.waitUntil(`() => document.querySelectorAll('[data-project-id="smoke-project"] .pane-item').length === ${added - 1}`, 30000);
+      await menu('[data-project-id="smoke-project"] [data-project-action="menu"]', '[data-pick-action="delete"]');
       await page.waitUntil(() => !document.querySelector('[data-project-id="smoke-project"]'), 30000);
       return { members: added, opened: opened.leaves };
     });
@@ -510,7 +513,7 @@ const navSnapshot = () => {
     screen: state.mobileScreen,
     stack: state.mobileStack.join(">"),
     historyIndex: history.state ? history.state.krdIndex : null,
-    back: backId ? document.getElementById(backId).textContent.trim() : "",
+    back: backId ? document.getElementById(backId).getAttribute("aria-label") || "" : "",
     handleHidden: document.querySelector("#browserHandleBtn").hidden
   };
 };

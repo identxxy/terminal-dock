@@ -56,7 +56,7 @@ function normalizeFontSizePx(value) {
   return FONT_SIZE_RANGE.default;
 }
 
-const SIDEBAR_VIEW_SET = new Set(["ssh", "sessions", "layouts", "projects", "harbor"]);
+const SIDEBAR_VIEW_SET = new Set(["ssh", "sessions", "layouts", "harbor"]);
 
 function loadUiPreferences() {
   try {
@@ -79,7 +79,10 @@ function loadUiPreferences() {
     state.resizeEnabled = Boolean(parsed.resizeEnabled);
     state.activeSidebarView = SIDEBAR_VIEW_SET.has(parsed.activeSidebarView)
       ? parsed.activeSidebarView
-      : "ssh";
+      : parsed.activeSidebarView === "projects" ? "sessions" : "ssh";
+    state.collapsedProjects = Array.isArray(parsed.collapsedProjects)
+      ? parsed.collapsedProjects.filter((id) => typeof id === "string")
+      : [];
     state.previewVisible = Boolean(parsed.previewVisible);
     state.previewPinned = Boolean(parsed.previewPinned);
     state.previewUrl = typeof parsed.previewUrl === "string" ? parsed.previewUrl : "";
@@ -195,6 +198,7 @@ function saveUiPreferences() {
       previewHistoryIndex: state.previewHistoryIndex,
       resizeEnabled: state.resizeEnabled,
       activeSidebarView: state.activeSidebarView,
+      collapsedProjects: state.collapsedProjects,
       sidebarVisible: state.sidebarVisible,
       sidebarWidth: state.sidebarWidth,
       browserWidth: state.browserWidth,

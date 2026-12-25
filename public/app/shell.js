@@ -16,12 +16,10 @@ function applyUiState() {
   const showingSessions = state.activeSidebarView === "sessions";
   const showingLayouts = state.activeSidebarView === "layouts";
   const showingHarbor = state.activeSidebarView === "harbor";
-  const showingProjects = state.activeSidebarView === "projects";
   elements.sshSidebarView.hidden = !showingSsh;
   elements.sessionsSidebarView.hidden = !showingSessions;
   elements.layoutsSidebarView.hidden = !showingLayouts;
   elements.harborSidebarView.hidden = !showingHarbor;
-  elements.projectsSidebarView.hidden = !showingProjects;
   elements.appShell.classList.toggle("sidebar-hidden", !state.sidebarVisible);
   elements.appShell.classList.toggle("preview-open", state.previewVisible);
   elements.appShell.classList.toggle("browser-pinned", state.previewVisible && state.previewPinned);
@@ -40,8 +38,6 @@ function applyUiState() {
   elements.showLayoutsViewBtn.setAttribute("aria-pressed", String(state.sidebarVisible && showingLayouts));
   elements.showHarborViewBtn.classList.toggle("active", state.sidebarVisible && showingHarbor);
   elements.showHarborViewBtn.setAttribute("aria-pressed", String(state.sidebarVisible && showingHarbor));
-  elements.showProjectsViewBtn.classList.toggle("active", state.sidebarVisible && showingProjects);
-  elements.showProjectsViewBtn.setAttribute("aria-pressed", String(state.sidebarVisible && showingProjects));
   elements.appShell.classList.toggle("resize-enabled", state.resizeEnabled);
   elements.previewDrawer.setAttribute("aria-hidden", String(!state.previewVisible));
   applyBrowserHandle();
@@ -54,6 +50,10 @@ function applyUiState() {
   elements.pinBrowserBtn.title = state.previewPinned ? "Unpin Browser" : "Pin Browser";
   if (document.activeElement !== elements.browserAddressInput) {
     elements.browserAddressInput.value = state.previewUrl;
+  }
+  elements.previewTabLink.hidden = !state.previewUrl;
+  if (state.previewUrl) {
+    elements.previewTabLink.href = BROWSER_UTILS.pageTabUrl(state.previewUrl, state.previewTargetId || state.selectedTargetId || "");
   }
   renderBrowserHistoryOptions();
   elements.autoFitToggle.checked = state.autoFitPane;
@@ -69,10 +69,7 @@ function applyUiState() {
     }
     elements.themeSelectMobile.value = state.uiTheme;
   }
-  elements.screenModeBtn.classList.toggle("active", state.screenExtent === "screen");
-  elements.allTextModeBtn.classList.toggle("active", state.screenExtent === "all");
-  elements.screenModeBtn.setAttribute("aria-pressed", String(state.screenExtent === "screen"));
-  elements.allTextModeBtn.setAttribute("aria-pressed", String(state.screenExtent === "all"));
+  renderViewSwitch();
   elements.screenOutput.dataset.extent = activeExtent();
   elements.mobileTerminalWidthBtn.classList.toggle("active", state.mobileTerminalWidth === "wide");
   elements.mobileTerminalWidthBtn.setAttribute("aria-pressed", String(state.mobileTerminalWidth === "wide"));
@@ -167,11 +164,28 @@ const MOBILE_BACK_BUTTONS = {
   browser: "mobileBrowserBackBtn"
 };
 
+// Chat | Transcript | Screen: what the active view shows now, and what it can.
+function renderViewSwitch() {
+  const extent = activeExtent();
+  const fullScreenApp = Boolean(selectedPane()?.alternate_on);
+  [[elements.chatViewBtn, "chat"], [elements.allTextModeBtn, "all"], [elements.screenModeBtn, "screen"]].forEach(([button, value]) => {
+    button.classList.toggle("active", extent === value);
+    button.setAttribute("aria-pressed", String(extent === value));
+  });
+  elements.chatViewBtn.hidden = !chatPossible(currentActor());
+  elements.allTextModeBtn.disabled = fullScreenApp;
+}
+
+function closeAppMenu() {
+  elements.appMenuPopover.hidden = true;
+  elements.appMenuBtn.setAttribute("aria-expanded", "false");
+}
+
 function applyResizeLabel() {
   elements.resizeLabel.textContent = state.resizeEnabled ? "Unlocked" : "Locked";
   elements.resizeToggle.title = state.resizeEnabled
-    ? "Layout unlocked. Drag the sidebar and bottom panel edges; click to lock."
-    : "Layout locked. Click to allow dragging the sidebar and bottom panel edges.";
+    ? "Drag the edges of the sidebars and the composer; press to lock them."
+    : "Press to allow dragging the edges of the sidebars and the composer.";
 }
 
 function stepFontSize(delta) {
@@ -313,7 +327,6 @@ async function logoutDevice() {
   setAuthState(false);
   state.targets = [];
   clearSessionSelection();
-  renderTargetSelect();
   renderSavedTargets();
   setAuthStatus("Signed out. Enter a device token to sign in again.", "neutral");
   setAuthDeviceMeta(null, "No authenticated key is active.");
@@ -527,6 +540,24 @@ function bindShellEvents() {
     const nextTheme = elements.themeSelect.value;
     state.uiTheme = THEME_SET.has(nextTheme) ? nextTheme : "dark";
     applyUiState();
+  });
+
+  elements.appMenuBtn.addEventListener("click", () => {
+    elements.appMenuPopover.hidden = !elements.appMenuPopover.hidden;
+    elements.appMenuBtn.setAttribute("aria-expanded", String(!elements.appMenuPopover.hidden));
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!elements.appMenu.contains(event.target)) {
+      closeAppMenu();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !elements.appMenuPopover.hidden) {
+      closeAppMenu();
+      elements.appMenuBtn.focus();
+    }
   });
 
   elements.resizeToggle.addEventListener("click", () => {

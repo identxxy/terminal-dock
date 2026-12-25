@@ -33,12 +33,12 @@ const SHAPES = {
     fields: { id: "int", title: "string?", is_focused: "bool", layout: "string?", windows: "window[]" }
   },
   window: {
-    doc: "Selectable pane. `id` is what every pane action's `windowId` names; tmux ids start at 0.",
+    doc: "Selectable pane. `id` is what every pane action's `windowId` names; tmux ids start at 0. `agent` and `agent_status` (busy, waiting, idle) are what td-hook last recorded for it.",
     fields: {
       id: "int", title: "string?", cwd: "string?", is_active: "bool", is_focused: "bool", is_attached: "bool?",
       alternate_on: "bool?", zoomed: "bool?", at_prompt: "bool?", columns: "int?", lines: "int?",
       window_columns: "int?", window_lines: "int?", pane_count: "int?",
-      cmdline: "string[]?", foreground_processes: "object[]?"
+      cmdline: "string[]?", foreground_processes: "object[]?", agent: "string?", agent_status: "string?"
     }
   },
   windowGeometry: {
@@ -48,6 +48,21 @@ const SHAPES = {
   layoutPane: {
     doc: "One pane drawn in place inside the window (Screen extent only).",
     fields: { id: "int", left: "int", top: "int", columns: "int", rows: "int", active: "bool", alternate_on: "bool", title: "string", text: "string" }
+  },
+  conversationItem: {
+    doc: "One entry of an agent conversation. `kind`: prompt, text, thinking, tool, result (of the `tool` with that id), message (another session, `from`), command (slash command), note, summary, compact, queue (`op` on the agent's input queue). `more` marks clipped text; get_conversation_item has all of it.",
+    fields: {
+      id: "string", at: "int", time: "string", kind: "string", text: "string", more: "bool", tool: "string?", name: "string?", from: "string?",
+      error: "bool?", lines: "int?", images: "int?", op: "string?", system: "bool?"
+    }
+  },
+  conversationPrompt: {
+    doc: "A prompt the user typed and the offset of its row.",
+    fields: { at: "int", time: "string", text: "string" }
+  },
+  conversationBlock: {
+    doc: "Full content of a row: a tool's `input` (JSON), its `result`, or `text`.",
+    fields: { type: "string", tool: "string", text: "string", more: "bool" }
   },
   fetched: {
     doc: "A fetched URL. `body`/`encoding` are present for text-like content types; the server rewrites HTML and CSS.",
@@ -132,6 +147,24 @@ const ACTIONS = {
     doc: "prefix-z: zoom the pane or unzoom its window.",
     payload: PANE,
     result: { socket: "string", windowId: "int", zoomed: "bool" }
+  },
+  get_conversation: {
+    backends: ["tmux", "mock"],
+    doc: "A page of the conversation of the agent in the pane, read from its session file: the newest items, those `before` an offset, or those from offset `after` on. `start`/`end` are the offsets the page covers, `size` the file's; `reset` says the pane is on another session than `session` and the page is that one's newest. `available` false (with `reason`) when the pane has none. `dialog` says a prompt or picker is open in the terminal; `screen` is then the bottom of the screen, also on request (`screen`). `mode` is the permission mode the screen names, `statusline` the rows below the input box with their colours (SGR).",
+    payload: { ...PANE, session: "string?", before: "int?", after: "int?", limit: "int?", screen: "bool?" },
+    result: { socket: "string", windowId: "int", available: "bool", reason: "string?", session: "string?", reset: "bool?", start: "int?", end: "int?", size: "int?", items: "conversationItem[]", status: "string?", dialog: "bool?", screen: "string?", mode: "string?", statusline: "string?" }
+  },
+  get_conversation_item: {
+    backends: ["tmux", "mock"],
+    doc: "The full content of the conversation row at offset `at`.",
+    payload: { ...PANE, session: "string", at: "int" },
+    result: { socket: "string", windowId: "int", blocks: "conversationBlock[]" }
+  },
+  get_conversation_prompts: {
+    backends: ["tmux", "mock"],
+    doc: "The prompts typed in the pane's session, oldest first.",
+    payload: PANE,
+    result: { socket: "string", windowId: "int", available: "bool", session: "string", prompts: "conversationPrompt[]" }
   },
   fetch_url: {
     backends: "shared",

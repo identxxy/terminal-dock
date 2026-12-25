@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Terminal Dock</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body { font: 15px/1.6 system-ui, sans-serif; }
+      iframe { display: block; width: 100%; height: 100%; border: 0; }
+      [hidden] { display: none; }
+      #note { max-width: 40rem; margin: 18vh auto 0; padding: 0 1.5rem; }
+      #note code { overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <div id="note" hidden>
+      <p id="noteText"></p>
+      <p><code id="noteUrl"></code></p>
+      <p><button id="noteBtn" type="button"></button></p>
+    </div>
+    <iframe
+      id="frame"
+      title="Page"
+      sandbox="allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-scripts"
+      allow="autoplay; clipboard-read; clipboard-write; fullscreen; xr-spatial-tracking"
+      allowfullscreen
+    ></iframe>
+    <script src="/modules/browser-utils.js?v=1.4.0"></script>
+    <script src="/view.js?v=1.4.0"></script>
+  </body>
+</html>

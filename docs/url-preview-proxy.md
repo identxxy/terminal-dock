@@ -8,8 +8,9 @@ Terminal Dock turns `http://`, `https://`, and `file://` URLs in terminal output
 2. Click a URL in the terminal, enter a path or URL in the Browser view (`/tmp/report.html`, `~/reports/` style paths become `file://` URLs on the target), or pick a report from the list.
 3. The Browser drawer embeds the page. In-page links and GET forms navigate inside the drawer; back/forward and the history menu move through what was opened from the same root.
 4. A directory path shows a file listing (folders first) whose entries open in the drawer.
-5. Pin the drawer to keep it as a fixed column; unpinned drawers close when the rest of the workbench is used, except the Browser view itself. The Browser button in the activity bar reopens the last page.
-6. Each loaded page records itself in `Reports` with its title; entries can be pinned to the top or removed.
+5. Pin the drawer to keep it as a fixed column; unpinned drawers close when the rest of the workbench is used, except the Browser view itself. The globe in the pane toolbar reopens the last page.
+6. `↗` in the drawer head opens the page in a tab of its own; Ctrl/Cmd or middle click does that for any page link, Shift opens a window. `view.html?target=<id>&url=<page>` gets a new token on every load, holds the page in the same sandbox, and turns the links pressed in it into its own history. Public pages open at their own address. When `Sec-Fetch-Site` says that another site led to `view.html`, it shows the address and asks first.
+7. Each loaded page records itself in `Reports` with its title; entries can be pinned to the top or removed.
 
 Address bar input is normalized before loading:
 
@@ -41,19 +42,33 @@ Which host fetches a resource:
 - `http(s)://` goes through the target when the host is private (loopback, RFC 1918, link-local, CGNAT and Tailscale ranges, ULA IPv6, bare hostnames, `.local`, `.lan`, `.internal`, `.home.arpa`, `.ts.net`) or the same host the document came from.
 - Other `http(s)://` hosts, typically CDNs such as `cdn.jsdelivr.net` or `cdn.plot.ly`, are loaded directly by the viewing browser. A report on a GPU box without internet access still renders if the iPad has internet; a report that needs a private service on that box goes through the box.
 
+## Services
+
+`http://` on a private host is a service on the target: Jupyter, viser, TensorBoard, a dev server. `server/http_forward.js` passes these requests to the target's port as they are instead of using the Python helper: every method, streamed, WebSocket upgrades included. A Local target is a TCP connection from the server; an SSH target is `ssh -W host:port`, so `ControlMaster` in `~/.ssh/config` makes it much faster. Nothing has to be configured, and it works through any tunnel that carries the dock.
+
+- Towards the service, the dock's cookie, `Tailscale-*`, `Cf-*`, `X-Forwarded-*`, `Sec-Fetch-*` and `Referer` headers are dropped, `Host` is the service's, and an `Origin` becomes the service's own.
+- Its cookies stay in the dock, per target and origin, until the dock restarts. They are shared by all of the user's devices.
+- Its `X-Frame-Options` and `Content-Security-Policy` are replaced by the sandbox.
+- Everything except GET, and every WebSocket, needs the page's token; the device cookie is not enough, because another site can make the browser send it.
+- Inside the sandbox the bridge script maps `location.origin` URLs to the service, reroutes `WebSocket`, `Worker` and `window.open`, starts workers through `data:` URLs, and provides `localStorage`/`sessionStorage` that last as long as the page.
+
+`https://` pages and public hosts still go through the helper, GET only.
+
+## Files and pages
+
 The proxy serves HTML, CSS, JavaScript, JSON, images, fonts and media (with byte-range requests for playback and seeking). Proxied subresources carry `crossorigin="anonymous"` because the sandboxed frame has an opaque origin.
 
 ## Access Tokens
 
-The frame is sandboxed without `allow-same-origin`, so its requests do not carry the device cookie. `/api/url-access-token` issues a signed token scoped to the target and the opened URL's directory prefix (`KRD_PREVIEW_ACCESS_TTL_MS`, default two hours); the token travels in the proxy path, so every relative resource is authorized automatically. Resources outside that directory (`../shared/lib.js`) need the device cookie and are refused from inside the frame. Navigating to another page issues a new token for that page's directory.
+The frame is sandboxed without `allow-same-origin`, so its requests do not carry the device cookie. `/api/url-access-token` issues a signed token scoped to the target and to a file's directory (`KRD_PREVIEW_ACCESS_TTL_MS`, default two hours) or a site's whole origin (a day). The token belongs to the login it was issued to: signing out, revoking the device or signing in again with its token ends it at once, and open WebSockets within 15 seconds. One issued to a tailnet login works on the tailnet port only. The token travels in the proxy path, so every relative resource is authorized automatically. Resources outside that directory (`../shared/lib.js`) need the device cookie and are refused from inside the frame. Navigating to another page issues a new token for that page's directory.
 
 ## Security Model
 
 ```html
-sandbox="allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-scripts"
+sandbox="allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-presentation allow-scripts"
 ```
 
-Proxied pages run with an opaque origin: they cannot read the parent app, its cookies or `localStorage`, and `Worker`/`SharedWorker` creation fails the same-origin check. Scripts, inline or external, do run. The bridge communicates over `postMessage`; the parent accepts messages only from its own frame and routes every navigation back through the proxy. `meta http-equiv="refresh"` is stripped.
+Proxied pages run with an opaque origin: they cannot read the parent app, its cookies or `localStorage`. Scripts, inline or external, do run. The bridge communicates over `postMessage`; the parent accepts messages only from its own frame and routes every navigation back through the proxy. `meta http-equiv="refresh"` is stripped.
 
 Every proxied response repeats this sandbox in a `Content-Security-Policy` header. A proxy URL opened outside the drawer (in its own tab, or by a link from another site) passes the device check on its own, and without the header its scripts would run as the dock's origin with the whole API.
 
@@ -61,15 +76,17 @@ Every proxied response repeats this sandbox in a `Content-Security-Policy` heade
 
 - `file://`, `http://`, and `https://` only.
 - Large non-local responses are capped in `server/remote_helper.py` (10 MB documents, 8 MB resources).
-- `localStorage`, `sessionStorage`, IndexedDB and web workers are unavailable to proxied pages (opaque origin).
+- IndexedDB, service workers and shared workers are unavailable to proxied pages (opaque origin); storage does not survive a reload.
 - Pages that compute absolute URLs for a public host and expect the target to fetch them (for example a public hostname only resolvable inside the target's network) load directly from the viewer instead.
 
 ## Relevant Files
 
-- `public/app.js`: terminal URL linkification, Browser view and Reports list, address bar, history, pin state, iframe messages.
+- `public/app/browser.js`: terminal URL linkification, Browser view and Reports list, address bar, history, pin state, iframe messages.
 - `public/index.html`: Browser view in the sidebar and the right-side drawer.
-- `server.js`: `/p/...` and `/api/url-resource` routes, access tokens, `/api/reports` routes.
+- `public/view.html`, `public/view.js`: a page in a tab of its own.
+- `server/http_forward.js`: requests and WebSockets of services on the target.
+- `server/routes/browser.js`: `/p/...` and `/api/url-resource` routes, access tokens, `/api/reports` routes.
 - `server/url_proxy.js`: proxy URL form, host heuristic, HTML/CSS rewriting, bridge script.
 - `server/reports.js`: the Reports store.
 - `server/remote_helper.py`: target-side fetching and directory listings.
-- `tests/url_proxy.test.mjs`, `tests/url_relay.test.mjs`, `tests/reports.test.mjs`.
+- `tests/http_forward.test.mjs`, `tests/url_proxy.test.mjs`, `tests/url_relay.test.mjs`, `tests/reports.test.mjs`.

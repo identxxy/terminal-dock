@@ -255,6 +255,14 @@ test("a mock target round-trips sessions, screen and input through the real help
     assert.equal(sent.sentLength, 2);
     const resized = await (await api("/api/resize-window", { method: "POST", body: { targetId: "mock", windowId: pane.id, columns: 100, rows: 30 } })).json();
     assert.equal(resized.columns, 100, "the contract says mock implements resize_window");
+
+    const page = await (await api("/api/conversation?targetId=mock&windowId=0")).json();
+    assert.deepEqual([page.available, page.items.length], [true, 4]);
+    assert.equal((await (await api(`/api/conversation?targetId=mock&windowId=0&session=mock&after=${page.end}`)).json()).items.length, 0);
+    assert.equal((await (await api("/api/conversation/item?targetId=mock&windowId=0&session=mock&at=100")).json()).blocks[0].type, "input");
+    assert.equal((await (await api("/api/conversation/prompts?targetId=mock&windowId=0")).json()).prompts.length, 1);
+    assert.equal((await api("/api/conversation?targetId=mock&windowId=0&before=-1")).ok, false);
+    assert.equal((await (await api("/api/conversation?targetId=local&windowId=0")).json()).available, false, "a kitty target has none");
   } finally {
     await app.close();
     await rm(dir, { recursive: true, force: true });
@@ -276,6 +284,8 @@ test("projects join the record with live panes and map members to dock targets",
       { state: "live", title: "✳ eval", session: "eval", dock: { targetId: "t", windowId: 7 } }
     );
     assert.equal(project.members[0].agent, "waiting");
+    const { agents } = await (await api("/api/projects")).json();
+    assert.deepEqual(agents, [{ targetId: "t", windowId: 7, status: "waiting" }]);
     assert.equal(project.roadmap, null);
     assert.equal((await api("/api/projects", { method: "POST", body: { name: "Demo", roadmap: "local:/not-a-url" } })).status, 400);
     await api("/api/projects", { method: "POST", body: { name: "Demo", roadmap: "local:file:///r/demo/index.html" } });
@@ -300,7 +310,7 @@ async function freePort() {
 
 test("the tailnet login skips the device token only on the trusted port and only for the dock's own pages", async () => {
   const trustedPort = await freePort();
-  await withApp(async ({ base, calls }) => {
+  await withApp(async ({ base, api, calls }) => {
     const trusted = `http://127.0.0.1:${trustedPort}`;
     const login = { "Tailscale-User-Login": "me@example.com" };
     const status = async (root, headers) => (await fetch(`${root}/api/targets`, { headers })).status;
@@ -319,5 +329,25 @@ test("the tailnet login skips the device token only on the trusted port and only
       assert.equal(sent.status, 401);
     }
     assert.equal(calls.length, 0, "no refused request reached a terminal");
+    // A page opened there keeps working there, and nowhere else.
+    const url = "file:///r/a.js";
+    const issued = await fetch(`${trusted}/api/url-access-token?targetId=${(await (await api("/api/targets")).json()).targets[0].id}&url=${encodeURIComponent(url)}`,
+      { headers: { ...login, "Sec-Fetch-Site": "same-origin" } });
+    const { accessToken } = await issued.json();
+    const target = JSON.parse(Buffer.from(accessToken.split(".")[0], "base64url")).targetId;
+    const page = (origin) => fetch(`${origin}/api/url-resource?targetId=${target}&url=${encodeURIComponent(url)}&access=${accessToken}`).then((response) => response.status);
+    assert.notEqual(await page(trusted), 401);
+    assert.equal(await page(base), 401);
   }, { trustedPort });
+});
+
+test("view.html asks first when another site's link led there", async () => {
+  await withApp(async ({ base }) => {
+    const open = (site) => fetch(`${base}/view.html?target=t&url=file%3A%2F%2F%2Fr`, { redirect: "manual", headers: { "Sec-Fetch-Site": site } });
+    assert.equal((await open("same-origin")).status, 200);
+    assert.equal((await open("none")).status, 200);
+    const foreign = await open("cross-site");
+    assert.equal(foreign.status, 302);
+    assert.equal(foreign.headers.get("location"), "/view.html?target=t&url=file%3A%2F%2F%2Fr&ask=1");
+  });
 });

@@ -34,7 +34,10 @@ const SAMPLE_PAYLOADS = {
   close_panel: { kind: "pane", id: 2 },
   describe_window: PANE,
   resize_window: { ...PANE, columns: 120, rows: 40, force: false },
-  toggle_zoom: PANE
+  toggle_zoom: PANE,
+  get_conversation: { ...PANE, session: "", before: 400 },
+  get_conversation_item: { ...PANE, session: "mock", at: 100 },
+  get_conversation_prompts: PANE
 };
 
 test("every contract action is covered by a sample payload that the contract accepts", () => {

@@ -242,6 +242,7 @@ function renderPaneTree() {
       if (saved && slot.isConnected) {
         output.scrollTop = saved[0];
         output.scrollLeft = saved[1];
+        output.__chat?.restoreScroll();
       }
     });
     renderedTreeSignature = signature;
@@ -311,6 +312,7 @@ class SecondaryViewer {
     this.error = "";
     this.followTail = true;
     this.failures = 0;
+    this.chatAt = 0;
     this.timer = null;
     this.destroyed = false;
     this.inFlight = false;
@@ -346,7 +348,34 @@ class SecondaryViewer {
       this.pending = true;
       return;
     }
+    const wait = chatShownFor(this.actor) ? this.chatAt + LIVE_MIN_GAP_MS.chat - Date.now() : 0;
+    if (wait > 0) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.poll(), wait);
+      return;
+    }
     this.poll();
+  }
+
+  // Refreshes this view's chat; false when the pane has none.
+  async pollChat() {
+    this.inFlight = true;
+    this.chatAt = Date.now();
+    const panel = chatPanelFor(this.output);
+    panel.bind(this.actor);
+    panel.show(true);
+    let shown = true;
+    try {
+      shown = await (this.live ? panel.refreshLive() : panel.refresh());
+      this.failures = 0;
+      this.error = "";
+    } catch (error) {
+      this.failures += 1;
+      this.error = error.message;
+    }
+    this.inFlight = false;
+    updateSlotHead(this.paneId);
+    return shown;
   }
 
   async poll() {
@@ -361,6 +390,24 @@ class SecondaryViewer {
       this.output.textContent = "No pane bound. Click this view, then pick a pane in the sidebar.";
       return;
     }
+    if (chatShownFor(this.actor)) {
+      const shown = await this.pollChat();
+      if (this.destroyed) {
+        return;
+      }
+      if (shown) {
+        const again = this.pending;
+        this.pending = false;
+        if (again) {
+          this.trigger();
+        } else {
+          this.schedule(Math.min(SECONDARY_VIEW_POLL_MS * (1 + this.failures), 15000));
+        }
+        return;
+      }
+    }
+    retryChat(this.actor, () => (this.destroyed ? null : this.poll()));
+    this.output.__chat?.show(false);
     if (this.extent !== state.screenExtent) {
       this.extent = state.screenExtent;
       this.hash = "";
@@ -487,7 +534,6 @@ async function bindSelectionToActor(actor) {
     const target = getSelectedTarget();
     writeTargetForm(target);
     renderSavedTargets();
-    renderTargetSelect();
   }
   // Point the selection at this view before awaiting anything: a session or
   // screen response for the previous pane arriving meanwhile would otherwise

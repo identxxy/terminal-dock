@@ -10,6 +10,7 @@ function attachEvents() {
   bindSessionsEvents();
   bindSessionDragEvents();
   bindHistoryEvents();
+  bindChatEvents();
   bindHostStatsEvents();
   bindViewsEvents();
   bindLayoutsEvents();
@@ -50,7 +51,6 @@ async function init() {
   loadPaneOrder();
   applyUiState();
   resetMobileStack(state.mobileScreen);
-  renderSpecialKeyMenu();
   attachEvents();
   attachWheelContainment();
   loadPaneLayout();

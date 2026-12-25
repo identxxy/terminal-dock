@@ -408,6 +408,32 @@ async function loadUrlPreview(rawUrl, options = {}) {
   setPreviewStatus(`Opening ${url} through ${target.name}...`, "neutral");
 }
 
+// A tab or window of its own; in the drawer after all when the browser blocks it.
+function openPageOutside(url, targetId, asWindow = false) {
+  if (!BROWSER_UTILS.openPageTab(url, targetId, asWindow)) {
+    loadUrlPreview(url, { targetId }).then(() => setPreviewStatus("The new tab was blocked, so the page opened here.", "warning"))
+      .catch((error) => setPreviewStatus(error.message, "danger"));
+  }
+}
+
+// Links to pages (terminal and Chat text, reports, roadmaps) open in the drawer;
+// Ctrl/Cmd or the middle button asks for a new tab, Shift for a window, as anywhere.
+function handlePageLinkOutside(event) {
+  const link = event.target.closest?.("[data-preview-url]");
+  const newTab = event.type === "auxclick" ? event.button === 1 : event.ctrlKey || event.metaKey;
+  if (!link || (!newTab && (event.type === "auxclick" || !event.shiftKey))) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  // A link in a split view belongs to that view's target.
+  const slot = link.closest(".pane-slot");
+  const targetId = link.dataset.previewTarget
+    || (slot && PANE_TREE.findPane(state.paneRoot, slot.dataset.paneId)?.actor.targetId)
+    || state.selectedTargetId;
+  openPageOutside(link.dataset.previewUrl, targetId, !newTab);
+}
+
 function maybeCloseUnpinnedBrowser(event) {
   if (!state.previewVisible || state.previewPinned) {
     return;
@@ -444,6 +470,15 @@ function handleBrowserMessage(event) {
   }
 
   if (message.targetId && message.targetId !== state.previewTargetId) {
+    return;
+  }
+
+  if (message.type === "browser:open") {
+    try {
+      openPageOutside(normalizeBrowserUrl(message.url), state.previewTargetId, message.window);
+    } catch (error) {
+      setPreviewStatus(error.message, "danger");
+    }
     return;
   }
 
@@ -549,7 +584,7 @@ function renderReports() {
       const active = report.url === state.previewUrl && report.targetId === state.previewTargetId ? "active" : "";
       return `
         <div class="layout-row report-row ${active}" data-report-id="${escapeHtml(report.id)}">
-          <button class="layout-row-main" type="button" data-report-action="open" title="${escapeHtml(report.url)}">
+          <button class="layout-row-main" type="button" data-report-action="open" data-preview-url="${escapeAttribute(report.url)}" data-preview-target="${escapeAttribute(report.targetId)}" title="${escapeAttribute(report.url)}">
             <strong>${escapeHtml(reportLabel(report))}</strong>
             <small>${escapeHtml(describeReport(report))}</small>
           </button>
@@ -693,4 +728,8 @@ function bindBrowserEvents() {
   document.addEventListener("focusin", maybeCloseUnpinnedBrowser, true);
 
   window.addEventListener("message", handleBrowserMessage);
+
+  document.addEventListener("click", handlePageLinkOutside, true);
+
+  document.addEventListener("auxclick", handlePageLinkOutside, true);
 }

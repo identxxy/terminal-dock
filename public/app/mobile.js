@@ -203,7 +203,10 @@ function applyMobileBackLabels() {
       return;
     }
     if (screen === state.mobileScreen) {
-      button.textContent = `‹ ${MOBILE_SCREEN_TITLES[below] || "Back"}`;
+      const label = MOBILE_SCREEN_TITLES[below] || "Back";
+      // The pane's title needs the room more than the name of the screen below.
+      button.textContent = screen === "chat" ? "‹" : `‹ ${label}`;
+      button.setAttribute("aria-label", `Back to ${label}`);
     }
   });
 }

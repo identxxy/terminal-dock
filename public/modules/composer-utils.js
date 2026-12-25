@@ -2,17 +2,19 @@
   // Grouped by the program that reads the key. Claude Code bindings follow its
   // default keymap (2.1.x); Codex ones follow codex-rs/tui keymap.rs (0.163).
   // `keys` sends a chord in one round trip; `repeat` sends one key N times.
+  // `screenOnly` keys change only what the terminal shows, which Chat covers.
   const SPECIAL_KEY_GROUPS = [
     {
       label: "Claude Code",
+      agent: "claude",
       keys: [
         { id: "claude-shift-tab", label: "Shift+Tab", hint: "Cycle permission mode", key: "shift+tab" },
         { id: "claude-esc-esc", label: "Esc Esc", hint: "Rewind menu (empty prompt)", key: "escape", repeat: 2 },
         { id: "claude-ctrl-b", label: "Ctrl+B", hint: "Background the running task", key: "ctrl+b" },
         { id: "claude-send-now", label: "Ctrl+X Ctrl+S", hint: "Send queued messages now", keys: ["ctrl+x", "ctrl+s"] },
-        { id: "claude-ctrl-t", label: "Ctrl+T", hint: "Toggle task checklist", key: "ctrl+t" },
-        { id: "claude-ctrl-o", label: "Ctrl+O", hint: "Toggle transcript", key: "ctrl+o" },
-        { id: "claude-ctrl-r", label: "Ctrl+R", hint: "Search prompt history", key: "ctrl+r" },
+        { id: "claude-ctrl-t", label: "Ctrl+T", hint: "Toggle task checklist", key: "ctrl+t", screenOnly: true },
+        { id: "claude-ctrl-o", label: "Ctrl+O", hint: "Toggle transcript", key: "ctrl+o", screenOnly: true },
+        { id: "claude-ctrl-r", label: "Ctrl+R", hint: "Search prompt history", key: "ctrl+r", screenOnly: true },
         { id: "claude-alt-p", label: "Alt+P", hint: "Switch model", key: "alt+p" },
         { id: "claude-alt-o", label: "Alt+O", hint: "Toggle fast mode", key: "alt+o" },
         { id: "claude-kill-agents", label: "Ctrl+X Ctrl+K", hint: "Stop background subagents (press twice)", keys: ["ctrl+x", "ctrl+k"] }
@@ -20,6 +22,7 @@
     },
     {
       label: "Codex",
+      agent: "codex",
       keys: [
         { id: "codex-shift-tab", label: "Shift+Tab", hint: "Cycle collaboration mode", key: "shift+tab" },
         { id: "codex-esc-esc", label: "Esc Esc", hint: "Edit previous message (empty prompt)", key: "escape", repeat: 2 },
@@ -78,6 +81,28 @@
       ]
     }
   ];
+
+  // Next to the composer without opening the menu: [id, label].
+  const QUICK_KEYS = {
+    claude: [["escape", "Stop"], ["claude-shift-tab", "Mode"]],
+    codex: [["escape", "Stop"], ["codex-shift-tab", "Mode"]],
+    "": [["ctrl-c", "Ctrl+C"], ["tab", "Tab"], ["arrow-up", "↑"]]
+  };
+
+  // The keys for what runs in the pane: `quick` beside the composer, `main` in the
+  // menu, `more` behind "More keys". Without a known agent (a shell, or ssh to a
+  // host where one may run) both agents' keys are under `more`.
+  function specialKeysFor(agent, options = {}) {
+    const known = QUICK_KEYS[agent] ? agent : "";
+    const quick = QUICK_KEYS[known].map(([id, label]) => ({ ...getSpecialKeyById(id), short: label }));
+    const shown = new Set(quick.map((item) => item.id));
+    const isMain = (group) => (known ? group.agent === known : group.label === "Terminal");
+    const main = SPECIAL_KEY_GROUPS.filter(isMain).map((group) => ({
+      ...group,
+      keys: group.keys.filter((item) => !shown.has(item.id) && !(options.chat && item.screenOnly))
+    }));
+    return { quick, main, more: SPECIAL_KEY_GROUPS.filter((group) => !isMain(group) && !(known && group.agent)) };
+  }
 
   function flattenSpecialKeys(groups = SPECIAL_KEY_GROUPS) {
     return groups.flatMap((group) => group.keys.map((item) => ({ ...item, group: group.label })));
@@ -184,6 +209,7 @@
     getPassthroughKeyOnKeydown,
     flattenSpecialKeys,
     getSpecialKeyById,
+    specialKeysFor,
     getEnterAction,
     shouldSendWithoutEnterOnKeydown,
     shouldSubmitOnKeydown

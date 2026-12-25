@@ -184,7 +184,7 @@ async function runLiveRefresh() {
   liveRefreshRunning = true;
   lastLiveRefreshAt = Date.now();
   try {
-    await refreshScreen({ force: true });
+    await refreshScreen({ force: true, live: true });
   } catch (error) {
     setStatus(error.message, "danger");
   } finally {

@@ -73,45 +73,38 @@ function renderImageAttachment() {
   }));
 }
 
+function specialKeyMarkup(item) {
+  const sent = item.keys ? item.keys.join(" ") : `${item.key}${item.repeat > 1 ? ` ×${item.repeat}` : ""}`;
+  return `<button class="special-key-item" type="button" role="menuitem" data-special-key-id="${escapeAttribute(item.id)}" title="${escapeAttribute(sent)}"><span>${escapeHtml(item.hint || item.label)}</span>${item.hint ? `<kbd>${escapeHtml(item.label)}</kbd>` : ""}</button>`;
+}
+
+function specialKeyGroupMarkup(group) {
+  return `<section class="special-key-group"><p class="special-key-group-label">${escapeHtml(group.label)}</p>${group.keys.map(specialKeyMarkup).join("")}</section>`;
+}
+
+// What the selected pane can use now: its agent's keys, or the terminal's.
+function selectedPaneKeys() {
+  return COMPOSER_UTILS.specialKeysFor(paneAgent(selectedPane()), { chat: activeExtent() === "chat" });
+}
+
 function renderSpecialKeyMenu() {
-  elements.specialKeyMenuPopover.innerHTML = "";
+  const { main, more } = selectedPaneKeys();
+  elements.specialKeyList.innerHTML = `${main.map(specialKeyGroupMarkup).join("")}
+    <details class="special-key-more"><summary>More keys</summary>${more.map(specialKeyGroupMarkup).join("")}</details>`;
+}
 
-  COMPOSER_UTILS.SPECIAL_KEY_GROUPS.forEach((group) => {
-    const groupNode = document.createElement("section");
-    groupNode.className = "special-key-group";
-
-    const label = document.createElement("p");
-    label.className = "special-key-group-label";
-    label.textContent = group.label;
-    groupNode.appendChild(label);
-
-    const grid = document.createElement("div");
-    grid.className = "special-key-grid";
-
-    group.keys.forEach((item) => {
-      const button = document.createElement("button");
-      button.className = "special-key-item";
-      button.type = "button";
-      button.role = "menuitem";
-      button.dataset.specialKeyId = item.id;
-      const keyLabel = document.createElement("span");
-      keyLabel.className = "special-key-label";
-      keyLabel.textContent = item.label;
-      button.appendChild(keyLabel);
-      if (item.hint) {
-        const hint = document.createElement("small");
-        hint.className = "special-key-hint";
-        hint.textContent = item.hint;
-        button.appendChild(hint);
-      }
-      const sent = item.keys ? item.keys.join(" ") : `${item.key}${item.repeat > 1 ? ` ×${item.repeat}` : ""}`;
-      button.title = item.hint ? `${item.hint} (${sent})` : sent;
-      grid.appendChild(button);
-    });
-
-    groupNode.appendChild(grid);
-    elements.specialKeyMenuPopover.appendChild(groupNode);
-  });
+// The keys beside the composer. "Mode" names the permission mode when Chat knows
+// it, since Chat covers the line where the terminal shows it.
+function renderQuickKeys() {
+  const mode = activeExtent() === "chat" ? activeOutput.__chat?.view?.conversation.mode || "" : "";
+  const html = selectedPaneKeys().quick.map((item) => {
+    const isMode = item.short === "Mode";
+    return `<button class="ghost-button composer-tool-button" type="button" data-special-key-id="${escapeAttribute(item.id)}" title="${escapeAttribute(`${item.hint || item.short} (${item.label})`)}">${escapeHtml(item.short)}${isMode && mode ? `<small>${escapeHtml(mode)}</small>` : item.short === item.label ? "" : `<kbd>${escapeHtml(item.label)}</kbd>`}</button>`;
+  }).join("");
+  if (elements.quickKeys.__html !== html) {
+    elements.quickKeys.__html = html;
+    elements.quickKeys.innerHTML = html;
+  }
 }
 
 function closeEditorMenu() {
@@ -136,6 +129,9 @@ function toggleSpecialKeyMenu(forceOpen = null) {
   }
 
   const shouldOpen = forceOpen === null ? elements.specialKeyMenuPopover.hidden : Boolean(forceOpen);
+  if (shouldOpen) {
+    renderSpecialKeyMenu();
+  }
   elements.specialKeyMenuPopover.hidden = !shouldOpen;
   elements.specialKeyMenuBtn.setAttribute("aria-expanded", String(shouldOpen));
 }
@@ -392,7 +388,10 @@ function setLiveKeys(enabled) {
   state.liveKeys = Boolean(enabled);
   elements.liveKeysToggle.setAttribute("aria-pressed", String(state.liveKeys));
   elements.sendForm.classList.toggle("live-keys", state.liveKeys);
-  elements.sendTextInput.placeholder = state.liveKeys ? "Live keys · every keystroke goes to the pane" : COMPOSER_PLACEHOLDER;
+  if (activeExtent() === "chat") {
+    refreshChat().catch(() => {});
+  }
+  elements.sendTextInput.placeholder = state.liveKeys ? "Live typing · every keystroke goes to the pane" : COMPOSER_PLACEHOLDER;
   if (state.liveKeys) {
     closeSpecialKeyMenu();
     elements.sendTextInput.focus();
@@ -497,7 +496,7 @@ function bindComposerEvents() {
     toggleSpecialKeyMenu();
   });
 
-  elements.specialKeyMenuPopover.addEventListener("click", async (event) => {
+  elements.composerToolbar.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-special-key-id]");
     if (!button || state.composerSending) {
       return;
@@ -526,6 +525,7 @@ function bindComposerEvents() {
   });
 
   elements.sendRawTextBtn.addEventListener("click", async () => {
+    closeSpecialKeyMenu();
     try {
       await sendComposerPayload({ appendNewline: false });
     } catch (error) {

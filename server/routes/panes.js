@@ -136,7 +136,60 @@ async function scrollWindow(ctx, request, response) {
   sendJson(response, 200, data);
 }
 
+function offsetParam(query, name) {
+  const raw = query.get(name);
+  if (raw === null || raw === "") {
+    return {};
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${name} must be a non-negative integer.`);
+  }
+  return { [name]: value };
+}
+
+// The Chat view's reads: GET with the pane in the query.
+function conversationAction(action, buildPayload) {
+  return async (ctx, request, response, requestUrl) => {
+    const query = requestUrl.searchParams;
+    const target = await ctx.targetStore.resolve({ targetId: query.get("targetId") });
+    const windowId = parseWindowId(query.get("windowId"));
+    if (!backendSupports(action, normalizeBackend(target.backend))) {
+      sendJson(response, 200, { available: false, reason: "Chat needs a tmux target.", items: [], prompts: [] });
+      return;
+    }
+    const payload = { socket: query.get("socket") || "", windowId, ...buildPayload(query) };
+    sendJson(response, 200, await ctx.runHelper(target, action, payload, HELPER_TIMEOUT_MS));
+  };
+}
+
 module.exports = () => [
+  {
+    method: "GET",
+    path: "/api/conversation",
+    auth: "session",
+    handler: conversationAction("get_conversation", (query) => ({
+      session: query.get("session") || "",
+      screen: query.get("screen") === "1",
+      ...offsetParam(query, "before"),
+      ...offsetParam(query, "after")
+    }))
+  },
+  {
+    method: "GET",
+    path: "/api/conversation/item",
+    auth: "session",
+    handler: conversationAction("get_conversation_item", (query) => ({
+      session: query.get("session") || "",
+      at: parsePositiveInteger(query.get("at") || NaN, "at")
+    }))
+  },
+  {
+    method: "GET",
+    path: "/api/conversation/prompts",
+    auth: "session",
+    handler: conversationAction("get_conversation_prompts", () => ({}))
+  },
   {
     method: "GET",
     path: "/api/sessions",

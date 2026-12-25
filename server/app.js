@@ -2,7 +2,7 @@ const http = require("http");
 const fsp = require("fs").promises;
 const path = require("path");
 const { URL } = require("url");
-const { authenticateSession, createAuthManager } = require("./auth");
+const { authenticateSession, createAuthManager, isHolderSignedIn } = require("./auth");
 const { runHelperAction } = require("./helper_runner");
 const { WatcherRegistry } = require("./tmux_watcher");
 const { createLayoutStore } = require("./layouts");
@@ -12,6 +12,7 @@ const { createTargetStore } = require("./targets");
 const { createScreenCache } = require("./screen_cache");
 const { createPreviewAccess } = require("./preview_access");
 const { proxiedResourceFromRequest } = require("./browser_resources");
+const { createForwarder, isForwardable } = require("./http_forward");
 const { createStaticServer } = require("./static_files");
 const { createApiHandler } = require("./routes");
 const { createUploadStore } = require("./image_upload");
@@ -26,6 +27,10 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 // vouch that it was the dock's own page (or the user opening it): foreign pages get the
 // login attached too, and so does the helper on this host when a previewed page
 // redirects its fetch here, which is why a missing Sec-Fetch-Site is refused.
+// Page tokens issued to a tailnet login work on the tailnet port only.
+const TAILNET_HOLDER = "tailnet";
+// How soon an open WebSocket ends after its login did.
+const UPGRADE_RECHECK_MS = 15 * 1000;
 const OWN_FETCH_SITES = new Set(["same-origin", "none"]);
 
 function tailnetIdentity(config, request) {
@@ -34,7 +39,7 @@ function tailnetIdentity(config, request) {
     || !OWN_FETCH_SITES.has(request.headers["sec-fetch-site"])) {
     return null;
   }
-  return { device: { id: "tailnet", label: `tailnet: ${login}` } };
+  return { device: { id: "tailnet", label: `tailnet: ${login}` }, holder: TAILNET_HOLDER };
 }
 
 // Everything the routes need, built once per server. Tests pass their own
@@ -59,6 +64,9 @@ async function createContext(options = {}) {
   const runHelper = options.runHelper || ((target, action, payload, timeoutMs) =>
     runHelperAction(target, action, payload, { cwd: ROOT_DIR, helperSource, timeoutMs: timeoutMs || 20000 }));
   const previewAccess = createPreviewAccess({ ttlMs: options.previewAccessTtlMs });
+  const isHolderActive = async (request, holder) => holder === TAILNET_HOLDER
+    ? Boolean(config.trustedPort) && request.socket.localPort === config.trustedPort
+    : Boolean(holder) && isHolderSignedIn(authManager, holder);
 
   return {
     config,
@@ -72,10 +80,14 @@ async function createContext(options = {}) {
     reportStore: createReportStore(path.join(dataDir, "reports.json")),
     inputHistoryStore: createInputHistoryStore(path.join(dataDir, "input-history.json")),
     runHelper,
+    forwarder: createForwarder(),
     previewAccess,
-    hasPreviewResourceAccess: (requestUrl) => {
+    isHolderActive,
+    // The login whose page token covers this resource, or "".
+    previewResourceHolder: async (request, requestUrl) => {
       const resource = proxiedResourceFromRequest(requestUrl);
-      return Boolean(resource) && previewAccess.verifyToken(resource.accessToken, resource.targetId, resource.url);
+      const holder = resource ? previewAccess.verifyToken(resource.accessToken, resource.targetId, resource.url) : "";
+      return holder && await isHolderActive(request, holder) ? holder : "";
     },
     uploadStore: createUploadStore(),
     harbor: createHarbor({ dataDir, tdPath: path.join(ROOT_DIR, "scripts", "td"), runTd: options.runTd }),
@@ -99,10 +111,46 @@ async function createApp(options = {}) {
       await handleApi(request, response, requestUrl);
       return;
     }
+    // view.html makes the target fetch the page it names. When another site's
+    // link led here, it asks first.
+    if (requestUrl.pathname === "/view.html" && !requestUrl.searchParams.has("ask")
+      && ["cross-site", "same-site"].includes(request.headers["sec-fetch-site"])) {
+      requestUrl.searchParams.set("ask", "1");
+      response.writeHead(302, { Location: `/view.html${requestUrl.search}`, "Cache-Control": "no-store" });
+      response.end();
+      return;
+    }
     await serveStaticFile(request, requestUrl.pathname, response);
   };
-  const server = http.createServer(handleRequest);
-  const trustedServer = context.config.trustedPort ? http.createServer(handleRequest) : null;
+  // WebSockets of services shown in the Browser; the dock has none of its own.
+  const handleUpgrade = async (request, socket, head) => {
+    // Node hands the socket over without a listener; a client that resets the
+    // connection would otherwise end the whole process.
+    socket.on("error", () => socket.destroy());
+    try {
+      const requestUrl = new URL(request.url, "http://dock");
+      const resource = proxiedResourceFromRequest(requestUrl);
+      const holder = resource && isForwardable(resource.url) && await context.previewResourceHolder(request, requestUrl);
+      if (!holder) {
+        throw new Error("Not a service of a page the dock opened.");
+      }
+      const target = await context.targetStore.resolve({ targetId: resource.targetId });
+      context.forwarder.forwardUpgrade(target, request, socket, head, resource.url);
+      const recheck = setInterval(async () => {
+        if (socket.destroyed) {
+          clearInterval(recheck);
+        } else if (!(await context.isHolderActive(request, holder).catch(() => true))) {
+          socket.destroy();
+        }
+      }, options.upgradeRecheckMs || UPGRADE_RECHECK_MS);
+      recheck.unref();
+      socket.on("close", () => clearInterval(recheck));
+    } catch (error) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    }
+  };
+  const server = http.createServer(handleRequest).on("upgrade", handleUpgrade);
+  const trustedServer = context.config.trustedPort ? http.createServer(handleRequest).on("upgrade", handleUpgrade) : null;
 
   function listen() {
     if (trustedServer) {
@@ -119,6 +167,7 @@ async function createApp(options = {}) {
 
   function close() {
     context.watcherRegistry.closeAll();
+    context.forwarder.close();
     trustedServer?.close();
     return new Promise((resolve) => server.close(() => resolve()));
   }

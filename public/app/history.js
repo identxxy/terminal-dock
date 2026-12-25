@@ -125,6 +125,11 @@ function renderHistoryRail() {
     elements.historyRailList.innerHTML = `<p class="history-rail-empty">Select a pane to list the text sent to it.</p>`;
     return;
   }
+  if (activeExtent() === "chat") {
+    historyRailHits = [];
+    renderChatHistory();
+    return;
+  }
   loadInputHistory().catch(() => {});
   const entries = selectedInputHistory();
   const hits = locateHistoryEntries(entries);
@@ -183,6 +188,10 @@ function updateHistoryRailCurrent() {
   if (!secondaryPanelShown("history")) {
     return;
   }
+  if (activeExtent() === "chat") {
+    updateChatHistoryCurrent();
+    return;
+  }
   const output = elements.screenOutput;
   let currentIndex = -1;
   if (historyRailHits.length && isScreenOutputNearBottom()) {
@@ -239,6 +248,11 @@ async function jumpToHistoryEntry(index) {
 
 function bindHistoryEvents() {
   elements.historyRailList.addEventListener("click", (event) => {
+    const prompt = event.target.closest?.("[data-chat-at]");
+    if (prompt) {
+      jumpToChatPrompt(Number(prompt.dataset.chatAt)).catch((error) => setStatus(error.message, "danger"));
+      return;
+    }
     const button = event.target.closest?.("[data-history-index]");
     if (!button) {
       return;

@@ -1,4 +1,4 @@
-const { createProxyUrl } = require("../url_proxy");
+const { createProxyUrl, parseProxyPath } = require("../url_proxy");
 const { parseRequestBody, sendBuffer, sendJson } = require("../http_utils");
 const {
   browserResourceHeaders,
@@ -8,8 +8,45 @@ const {
   serveLocalFileResource,
   transformFetchedResource
 } = require("../browser_resources");
+const { isForwardable } = require("../http_forward");
+
+const isProxiedPath = (requestUrl) => Boolean(parseProxyPath(requestUrl.pathname, requestUrl.search));
+
+// The page's origin is opaque, so its own requests are cross-origin to the dock
+// and the browser asks first. The answer grants nothing without the token.
+const preflightRoute = {
+  method: "OPTIONS",
+  match: isProxiedPath,
+  auth: "none",
+  handler: async (ctx, request, response) => {
+    response.writeHead(204, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, PATCH, DELETE",
+      "Access-Control-Allow-Headers": request.headers["access-control-request-headers"] || "*",
+      "Access-Control-Max-Age": "7200"
+    });
+    response.end();
+  }
+};
+
+// Anything but GET goes to services only (see http_forward.js).
+const serviceRoutes = ["HEAD", "POST", "PUT", "PATCH", "DELETE"].map((method) => ({
+  method,
+  match: isProxiedPath,
+  auth: "token",
+  handler: async (ctx, request, response, requestUrl) => {
+    const { targetId, url, accessToken } = parseProxyPath(requestUrl.pathname, requestUrl.search);
+    const target = await ctx.targetStore.resolve({ targetId });
+    if (!isForwardable(url)) {
+      throw Object.assign(new Error(`${method} works for http:// services on the target only.`), { statusCode: 405 });
+    }
+    await ctx.forwarder.forward(target, request, response, url, accessToken);
+  }
+}));
 
 module.exports = () => [
+  preflightRoute,
+  ...serviceRoutes,
   {
     method: "GET",
     path: "/api/url-access-token",
@@ -20,7 +57,8 @@ module.exports = () => [
       if (!url) {
         throw new Error("URL is required.");
       }
-      sendJson(response, 200, ctx.previewAccess.createToken(target.id, url));
+      const { holder } = await ctx.authenticate(request);
+      sendJson(response, 200, ctx.previewAccess.createToken(target.id, url, holder));
     }
   },
   {
@@ -46,6 +84,10 @@ module.exports = () => [
       const { targetId, url, accessToken, download } = proxiedResourceFromRequest(requestUrl);
       const target = await ctx.targetStore.resolve({ targetId });
       if (await serveLocalFileResource(request, response, target, url, accessToken, { download })) {
+        return;
+      }
+      if (!download && isProxiedPath(requestUrl) && isForwardable(url)
+        && await ctx.forwarder.forward(target, request, response, url, accessToken)) {
         return;
       }
 

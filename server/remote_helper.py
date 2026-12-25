@@ -1,8 +1,10 @@
 import base64
 import glob
+import html
 import json
 import mimetypes
 import os
+import re
 import shutil
 import socket as socket_module
 import stat
@@ -776,6 +778,21 @@ def tmux_attached_session_ids(socket):
     return attached
 
 
+SHELL_COMMANDS = {"zsh", "bash", "sh", "fish", "dash", "tcsh"}
+
+
+def pane_agent(pane_id, command):
+    """(agent, status) td-hook last recorded for the pane; empty when a shell is in front."""
+    if command.lstrip("-") in SHELL_COMMANDS:
+        return "", ""
+    try:
+        with open(os.path.expanduser(f"~/.local/state/terminal-dock/panes/{tmux_numeric_id(pane_id)}.json"), encoding="utf-8") as handle:
+            state = json.load(handle)
+        return str(state.get("agent") or ""), str(state.get("status") or "")
+    except (OSError, ValueError, AttributeError):
+        return "", ""
+
+
 def tmux_tree(socket):
     output = run_tmux(["list-panes", "-a", "-F", TMUX_PANE_FORMAT], socket)
     attached_ids = tmux_attached_session_ids(socket)
@@ -820,6 +837,7 @@ def tmux_tree(socket):
             session["_windows"][window_id] = window
             session["tabs"].append(window)
         is_active = pane_active == "1"
+        agent, agent_status = pane_agent(pane_id, pane_command)
         window["windows"].append(
             {
                 "id": tmux_numeric_id(pane_id),
@@ -834,6 +852,8 @@ def tmux_tree(socket):
                 "alternate_on": alternate_on == "1",
                 # Zoom gives one pane the whole window; only the active pane is zoomed.
                 "zoomed": window_zoomed == "1" and is_active,
+                "agent": agent,
+                "agent_status": agent_status,
                 "pane_count": int(window_panes or 1),
                 "columns": int(pane_width or 0),
                 "lines": int(pane_height or 0),
@@ -1244,8 +1264,355 @@ def tmux_action_describe_window():
     }
 
 
+# ---------------------------------------------------------------------------
+# Conversation of a Claude Code pane (Chat view)
+#
+# td-hook records each pane's session file, the JSONL Claude Code writes under
+# ~/.claude/projects. It is parsed here, on the host, because files grow past
+# 100 MB: only compact items leave, a page at a time, and one item's full text
+# on request. The format is Claude Code's own and undocumented, so rows and
+# blocks that are not recognised are skipped. Items are addressed by the byte
+# offset of their row; the file is only ever appended to.
+# ---------------------------------------------------------------------------
+
+CONVERSATION_CHUNK = 4_000_000
+CONVERSATION_SCAN_MAX = 80_000_000
+CONVERSATION_PAGE = 120
+CONVERSATION_TEXT_MAX = 20_000
+CONVERSATION_PREVIEW_MAX = 600
+CONVERSATION_ITEM_MAX = 400_000
+CONVERSATION_PROMPTS_MAX = 1000
+# What tmux calls a running Claude Code; the native build can show its version.
+CONVERSATION_COMMAND = re.compile(r"^(claude|node|\d+\.\d+\.\d+\S*)$")
+CONVERSATION_SCREEN_ROWS = 32
+CONVERSATION_STATUS_ROWS = 5
+# Rows worth parsing; most of a file is request bookkeeping.
+CONVERSATION_MARKS = (b'"type":"user"', b'"type":"assistant"', b'"queued_command"', b'"queue-operation"', b'"compact_boundary"')
+
+
+def conversation_file(window_id, socket):
+    """(hook state, path) of the pane's running agent, or (None, reason)."""
+    command = run_tmux(["display-message", "-p", "-t", tmux_pane_target(window_id), "#{pane_current_command}"], socket).strip()
+    if not CONVERSATION_COMMAND.match(command):
+        return None, "No Claude Code session is running in this pane."
+    try:
+        with open(os.path.expanduser(f"~/.local/state/terminal-dock/panes/{window_id}.json"), encoding="utf-8") as handle:
+            state = json.load(handle)
+    except (OSError, ValueError):
+        return None, "This pane has not reported a session yet (td-hook writes it with the next prompt)."
+    path = os.path.realpath(state.get("transcriptPath") or "")
+    root = os.path.realpath(os.path.expanduser("~/.claude/projects"))
+    if not path.startswith(root + os.sep) or not path.endswith(".jsonl") or not os.path.isfile(path):
+        return None, "The session file of this pane is missing."
+    return state, path
+
+
+def clip(text, limit):
+    text = str(text or "")
+    return (text[:limit], True) if len(text) > limit else (text, False)
+
+
+def content_text(content):
+    if isinstance(content, str):
+        return content
+    return "\n".join(str(block.get("text") or "") for block in content or [] if isinstance(block, dict) and block.get("type") == "text")
+
+
+def content_images(content):
+    return sum(1 for block in content if isinstance(block, dict) and block.get("type") == "image") if isinstance(content, list) else 0
+
+
+def tag_text(text, tag):
+    start, end = text.find(f"<{tag}>"), text.find(f"</{tag}>")
+    return text[start + len(tag) + 2:end].strip() if 0 <= start < end else ""
+
+
+def tool_summary(name, tool_input):
+    if not isinstance(tool_input, dict):
+        return ""
+    for key in ("description", "file_path", "notebook_path", "path", "pattern", "query", "url", "command", "skill", "prompt", "message"):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            # Where a command runs says less than what it is.
+            text = re.sub(r"^cd \S+\s*(?:;|&&)\s*(?=\S)", "", value.strip()) if key == "command" else value.strip()
+            return text.split("\n")[0][:200]
+    return next((value.strip().split("\n")[0][:200] for value in tool_input.values() if isinstance(value, str) and value.strip()), "")
+
+
+def said_item(text, origin, meta):
+    """An item for text that entered the conversation as a user turn; None to skip it."""
+    kind = (origin or {}).get("kind") or ""
+    stripped = text.strip()
+    if kind == "peer":
+        return {"kind": "message", "from": str(origin.get("name") or "another session"), "text": origin.get("body") or stripped}
+    if kind == "task-notification" or stripped.startswith("<task-notification"):
+        # The summary quotes the whole command; its start and the outcome are enough.
+        note = " ".join(html.unescape(tag_text(stripped, "summary")).split())
+        return {"kind": "note", "text": f"{note[:90]} … {note[-60:]}" if len(note) > 160 else note or "A background task finished"}
+    if stripped.startswith("<command-name>") or stripped.startswith("<command-message>"):
+        return {"kind": "command", "text": f"{tag_text(stripped, 'command-name')} {tag_text(stripped, 'command-args')}".strip()}
+    if stripped.startswith("<local-command-stdout>"):
+        output = tag_text(stripped, "local-command-stdout")
+        return {"kind": "note", "text": output} if output else None
+    if stripped.startswith("[Request interrupted"):
+        return {"kind": "note", "text": "Interrupted"}
+    if not stripped or meta or (kind and kind != "human") or stripped.startswith("<local-command-") or stripped.startswith("<system-reminder"):
+        return None
+    # Claude Code wraps pasted text in tags the user never typed.
+    return {"kind": "prompt", "text": re.sub(r"</?pasted_content\b[^>]*>\n?", "", stripped).strip()}
+
+
+def conversation_items(row, at):
+    """The items of one row, in order."""
+    if row.get("isSidechain"):
+        return []
+    kind = row.get("type")
+    items = []
+    if kind == "queue-operation":
+        text = str(row.get("content") or "").strip()
+        items.append({"kind": "queue", "op": str(row.get("operation") or ""), "text": text, "system": text.startswith(("<", "[SYSTEM"))})
+    elif kind == "system" and row.get("subtype") == "compact_boundary":
+        items.append({"kind": "compact", "text": "Conversation compacted"})
+    elif kind == "attachment" and (row.get("attachment") or {}).get("type") == "queued_command":
+        attachment = row["attachment"]
+        prompt = attachment.get("prompt")
+        origin = attachment.get("origin")
+        items.append(said_item(content_text(prompt), origin, False))
+    elif kind in ("user", "assistant"):
+        content = (row.get("message") or {}).get("content")
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+        if kind == "user":
+            for block in blocks:
+                if isinstance(block, dict) and block.get("type") == "tool_result":
+                    body = content_text(block.get("content"))
+                    text, more = clip(body.strip(), CONVERSATION_PREVIEW_MAX)
+                    items.append({
+                        "kind": "result", "tool": str(block.get("tool_use_id") or ""), "error": bool(block.get("is_error")),
+                        "text": text, "more": more, "lines": body.count("\n") + 1 if body.strip() else 0,
+                        "images": content_images(block.get("content")),
+                    })
+            if row.get("isCompactSummary"):
+                items.append({"kind": "summary", "text": content_text(content).strip()})
+            elif not items:
+                item = said_item(content_text(content), row.get("origin"), row.get("isMeta"))
+                images = content_images(content)
+                if not item and images and not row.get("isMeta"):
+                    item = {"kind": "prompt", "text": ""}
+                if item and images:
+                    item["images"] = images
+                items.append(item)
+        else:
+            for block in blocks:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "text" and str(block.get("text") or "").strip():
+                    items.append({"kind": "note" if row.get("isApiErrorMessage") else "text", "text": block["text"].strip()})
+                elif block.get("type") == "thinking" and str(block.get("thinking") or "").strip():
+                    items.append({"kind": "thinking", "text": block["thinking"].strip()})
+                elif block.get("type") == "tool_use":
+                    items.append({
+                        "kind": "tool", "tool": str(block.get("id") or ""), "name": str(block.get("name") or "tool"),
+                        "text": tool_summary(block.get("name"), block.get("input")),
+                    })
+    result = []
+    for index, item in enumerate(item for item in items if item):
+        if "more" not in item:
+            item["text"], item["more"] = clip(item.get("text"), CONVERSATION_TEXT_MAX)
+        result.append({"id": f"{at}:{index}", "at": at, "time": str(row.get("timestamp") or ""), **item})
+    return result
+
+
+def parse_row(line, at):
+    if not any(mark in line for mark in CONVERSATION_MARKS):
+        return []
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return []
+    return conversation_items(row, at) if isinstance(row, dict) else []
+
+
+def counts_for_page(items):
+    return sum(1 for item in items if item["kind"] not in ("result", "queue"))
+
+
+def whole_rows_end(handle, size):
+    """Offset after the last complete row; one may be half written."""
+    end = size
+    while end > 0:
+        start = max(0, end - CONVERSATION_CHUNK)
+        handle.seek(start)
+        cut = handle.read(end - start).rfind(b"\n")
+        if cut >= 0:
+            return start + cut + 1
+        end = start
+    return 0
+
+
+def page_before(handle, end, limit):
+    """Up to `limit` items that end at offset `end`: (start offset, items)."""
+    pages, found, position, carry, start = [], 0, end, b"", end
+    while position > 0 and found < limit and end - position < CONVERSATION_SCAN_MAX:
+        base = max(0, position - CONVERSATION_CHUNK)
+        handle.seek(base)
+        data = handle.read(position - base) + carry
+        position = base
+        cut = data.find(b"\n") + 1 if base > 0 else 0
+        if base > 0 and cut == 0:
+            carry = data
+            continue
+        carry = data[:cut]
+        rows, offset = [], base + cut
+        for line in data[cut:].split(b"\n"):
+            if line:
+                rows.append((offset, line))
+            offset += len(line) + 1
+        for offset, line in reversed(rows):
+            items = parse_row(line, offset)
+            start = offset
+            if items:
+                pages.append(items)
+                found += counts_for_page(items)
+                if found >= limit:
+                    break
+    return start, [item for items in reversed(pages) for item in items]
+
+
+def page_after(handle, start, size, limit):
+    """Up to `limit` items from offset `start` on: (end offset, items)."""
+    handle.seek(start)
+    result, found, offset = [], 0, start
+    while offset < size and found < limit and offset - start < CONVERSATION_SCAN_MAX:
+        line = handle.readline()
+        if not line.endswith(b"\n"):
+            break
+        items = parse_row(line, offset)
+        offset += len(line)
+        result.extend(items)
+        found += counts_for_page(items)
+    return offset, result
+
+
+TERMINAL_ESCAPE = re.compile(r"\x1b\[[0-9;:]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def conversation_screen(window_id, socket, waiting):
+    """What only the screen has: `dialog` (a prompt, question or picker is open: it takes the input
+    box's place and ends with its keys), `screen` (its bottom), `mode` (permissions) and `statusline`
+    (the rows below the input box, with their colours)."""
+    colored = run_tmux(["capture-pane", "-e", "-p", "-t", tmux_pane_target(window_id)], socket).split("\n")
+    rows = [TERMINAL_ESCAPE.sub("", line).rstrip() for line in colored]
+    while rows and not rows[-1]:
+        rows.pop()
+    colored = colored[:len(rows)][-CONVERSATION_SCREEN_ROWS:]
+    rows = rows[-CONVERSATION_SCREEN_ROWS:]
+    keys = any(re.search(r"\besc to (?!interrupt)\w|\benter to (?:confirm|select|continue|save)", row, re.I) for row in [row for row in rows if row][-3:])
+    mode = next((match.group(1) for match in (re.search(r"[⏵⏸]+\s*(.+?)(?: mode)? on\b", row) for row in rows[-3:]) if match), "")
+    rules = [index for index, row in enumerate(rows) if row.startswith("─" * 8)]
+    box = len(rules) > 1 and rows[rules[-2] + 1].startswith("❯")
+    statusline = ""
+    # Suggestions for a command or a file being typed take the status line's place.
+    if box and not keys and not re.match(r"❯\s[/@?]", rows[rules[-2] + 1]):
+        below = [index for index in range(rules[-1] + 1, len(rows)) if rows[index]]
+        if len(below) <= CONVERSATION_STATUS_ROWS:
+            statusline = "\n".join(re.sub(r" {4,}", "   ", colored[index].rstrip()) for index in below)
+            rows = rows[:rules[-1] + 1]
+    # The conversation above it is already in the chat.
+    above = max((index for index, row in enumerate(rows[:-3]) if re.match(r"\s*[●⎿✻]", row)), default=-1)
+    rows = rows[above + 1:]
+    while rows and (not rows[0] or rows[0].startswith("─" * 8)):
+        rows.pop(0)
+    return {"dialog": keys or (waiting and not box), "screen": "\n".join(rows), "mode": mode, "statusline": statusline}
+
+
+def tmux_action_get_conversation():
+    window_id = int(PAYLOAD["windowId"])
+    socket = resolve_socket(PAYLOAD.get("socket") or "")
+    state, path = conversation_file(window_id, socket)
+    if state is None:
+        return {"socket": socket, "windowId": window_id, "available": False, "reason": path, "items": []}
+    limit = max(1, min(int(PAYLOAD.get("limit") or CONVERSATION_PAGE), 400))
+    session = os.path.basename(path)[:-6]
+    before, after = PAYLOAD.get("before"), PAYLOAD.get("after")
+    # Another session took over the pane (/clear, resume): start from its end.
+    reset = bool(PAYLOAD.get("session")) and PAYLOAD["session"] != session
+    with open(path, "rb") as handle:
+        size = whole_rows_end(handle, os.path.getsize(path))
+        if after is not None and not reset and int(after) <= size:
+            start = max(0, int(after))
+            end, items = page_after(handle, start, size, limit)
+        else:
+            end = min(size, max(0, int(before))) if before is not None and not reset else size
+            start, items = page_before(handle, end, limit)
+    shown = conversation_screen(window_id, socket, state.get("status") == "waiting")
+    if not shown["dialog"] and not PAYLOAD.get("screen"):
+        shown["screen"] = ""
+    return {
+        "socket": socket, "windowId": window_id, "available": True, "session": session, "reset": reset,
+        "start": start, "end": end, "size": size, "items": items,
+        "status": str(state.get("status") or ""), **shown,
+    }
+
+
+def tmux_action_get_conversation_item():
+    """Full input and output of the row at `at`, for an item that was opened."""
+    window_id = int(PAYLOAD["windowId"])
+    socket = resolve_socket(PAYLOAD.get("socket") or "")
+    state, path = conversation_file(window_id, socket)
+    if state is None:
+        raise RuntimeError(path)
+    if PAYLOAD.get("session") != os.path.basename(path)[:-6]:
+        raise RuntimeError("The pane has moved on to another session.")
+    with open(path, "rb") as handle:
+        handle.seek(max(0, int(PAYLOAD["at"])))
+        try:
+            row = json.loads(handle.readline())
+        except ValueError:
+            raise RuntimeError("No conversation row at this offset.")
+    blocks = []
+    content = (row.get("message") or {}).get("content")
+    if row.get("type") == "attachment":
+        content = (row.get("attachment") or {}).get("prompt")
+    for block in [{"type": "text", "text": content}] if isinstance(content, str) else content or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "tool_use":
+            text, more = clip(json.dumps(block.get("input"), ensure_ascii=False), CONVERSATION_ITEM_MAX)
+            blocks.append({"type": "input", "tool": str(block.get("id") or ""), "text": text, "more": more})
+        elif block.get("type") == "tool_result":
+            text, more = clip(content_text(block.get("content")), CONVERSATION_ITEM_MAX)
+            blocks.append({"type": "result", "tool": str(block.get("tool_use_id") or ""), "text": text, "more": more})
+        elif block.get("type") in ("text", "thinking"):
+            text, more = clip(block.get(block["type"]), CONVERSATION_ITEM_MAX)
+            blocks.append({"type": "text", "tool": "", "text": text, "more": more})
+    return {"socket": socket, "windowId": window_id, "blocks": blocks}
+
+
+def tmux_action_get_conversation_prompts():
+    """Every prompt the user typed in this session (the newest ones), for History."""
+    window_id = int(PAYLOAD["windowId"])
+    socket = resolve_socket(PAYLOAD.get("socket") or "")
+    state, path = conversation_file(window_id, socket)
+    if state is None:
+        return {"socket": socket, "windowId": window_id, "available": False, "session": "", "prompts": []}
+    prompts, offset = [], 0
+    with open(path, "rb") as handle:
+        for line in handle:
+            typed = (b'"type":"user"' in line and b'"tool_use_id"' not in line) or b'"queued_command"' in line
+            if typed and line.endswith(b"\n"):
+                prompts.extend(item for item in parse_row(line, offset) if item["kind"] == "prompt")
+            offset += len(line)
+    return {
+        "socket": socket, "windowId": window_id, "available": True, "session": os.path.basename(path)[:-6],
+        "prompts": [{"at": item["at"], "time": item["time"], "text": item["text"][:300]} for item in prompts[-CONVERSATION_PROMPTS_MAX:]],
+    }
+
+
 TMUX_ACTIONS = {
     "test": tmux_action_test,
+    "get_conversation": tmux_action_get_conversation,
+    "get_conversation_item": tmux_action_get_conversation_item,
+    "get_conversation_prompts": tmux_action_get_conversation_prompts,
     "describe_window": tmux_action_describe_window,
     "resize_window": tmux_action_resize_window,
     "toggle_zoom": tmux_action_toggle_zoom,
@@ -1480,8 +1847,41 @@ def mock_action_toggle_zoom():
     return {"socket": mock_socket(), "windowId": mock_window_id(), "zoomed": True}
 
 
+def mock_conversation():
+    return [
+        {"id": "0:0", "at": 0, "time": "2026-01-01T00:00:00Z", "kind": "prompt", "text": "Check the **tests**", "more": False},
+        {"id": "100:0", "at": 100, "time": "2026-01-01T00:00:01Z", "kind": "tool", "tool": "t1", "name": "Bash", "text": "Run the tests", "more": False},
+        {"id": "200:0", "at": 200, "time": "2026-01-01T00:00:02Z", "kind": "result", "tool": "t1", "error": False, "text": "ok 1\nok 2", "more": False, "lines": 2, "images": 0},
+        {"id": "300:0", "at": 300, "time": "2026-01-01T00:00:03Z", "kind": "text", "text": "Both pass:\n\n- `one`\n- `two`", "more": False},
+    ]
+
+
+def mock_action_get_conversation():
+    items = [] if PAYLOAD.get("after") is not None else mock_conversation()
+    return {
+        "socket": mock_socket(), "windowId": mock_window_id(), "available": True, "session": "mock", "reset": False,
+        "start": 0, "end": 400, "size": 400, "items": items, "status": "idle", "dialog": False, "screen": "", "mode": "plan",
+        "statusline": "  \x1b[36mmock-model\x1b[0m │ ctx 10%\n  ⏸ plan mode on (shift+tab to cycle)",
+    }
+
+
+def mock_action_get_conversation_item():
+    block = {"type": "input", "tool": "t1", "text": json.dumps({"command": "npm test"}), "more": False}
+    if int(PAYLOAD["at"]) == 200:
+        block = {"type": "result", "tool": "t1", "text": "ok 1\nok 2", "more": False}
+    return {"socket": mock_socket(), "windowId": mock_window_id(), "blocks": [block]}
+
+
+def mock_action_get_conversation_prompts():
+    prompts = [{"at": item["at"], "time": item["time"], "text": item["text"]} for item in mock_conversation() if item["kind"] == "prompt"]
+    return {"socket": mock_socket(), "windowId": mock_window_id(), "available": True, "session": "mock", "prompts": prompts}
+
+
 MOCK_ACTIONS = {
     "test": mock_action_test,
+    "get_conversation": mock_action_get_conversation,
+    "get_conversation_item": mock_action_get_conversation_item,
+    "get_conversation_prompts": mock_action_get_conversation_prompts,
     "list_sessions": mock_action_list_sessions,
     "get_screen": mock_action_get_screen,
     "scroll_window": mock_action_scroll_window,

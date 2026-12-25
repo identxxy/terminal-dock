@@ -9,6 +9,8 @@
 // from markup, CSS, fetch(), an ES module import or a dynamically created
 // element. The older query form (/api/url-resource?targetId=&url=) is still
 // served for history entries that predate the path form.
+const { isPrivateHost } = require("../public/modules/browser-utils");
+
 const PROXY_PATH = "/api/url-resource";
 const PROXY_PREFIX = "/p/";
 const REWRITABLE_ATTRS = new Set([
@@ -39,40 +41,6 @@ function scriptJson(value) {
 
 function isProxyableScheme(url) {
   return url.protocol === "http:" || url.protocol === "https:" || url.protocol === "file:";
-}
-
-// Hosts the viewer's browser cannot reach on its own, so the target fetches
-// them: loopback, RFC 1918, link-local, CGNAT/Tailscale, ULA IPv6, bare
-// hostnames and the usual private suffixes.
-const PRIVATE_SUFFIXES = [".local", ".localhost", ".lan", ".internal", ".home.arpa", ".ts.net", ".localdomain"];
-
-function isPrivateHost(hostname) {
-  const host = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
-  if (!host || host === "localhost" || host === "0.0.0.0" || host === "::1") {
-    return true;
-  }
-  if (PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
-    return true;
-  }
-  if (!host.includes(".") && !host.includes(":")) {
-    return true;
-  }
-  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return (
-      a === 10 ||
-      a === 127 ||
-      (a === 192 && b === 168) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 169 && b === 254) ||
-      (a === 100 && b >= 64 && b <= 127)
-    );
-  }
-  if (host.includes(":")) {
-    return /^(fc|fd|fe[89ab])/i.test(host);
-  }
-  return false;
 }
 
 // file:// always goes through the target. http(s) goes through the target when
@@ -142,21 +110,7 @@ function createBrowserBridgeScript(finalUrl, targetId, accessToken = "") {
   var finalUrl = ${scriptJson(finalUrl)};
   var targetId = ${scriptJson(targetId)};
   var proxyPrefix = ${scriptJson(proxyPrefixFor(targetId, accessToken))};
-  var privateSuffixes = [".local", ".localhost", ".lan", ".internal", ".home.arpa", ".ts.net", ".localdomain"];
-
-  function isPrivateHost(hostname) {
-    var host = String(hostname || "").toLowerCase().replace(/^\\[|\\]$/g, "");
-    if (!host || host === "localhost" || host === "0.0.0.0" || host === "::1") { return true; }
-    for (var i = 0; i < privateSuffixes.length; i += 1) { if (host.slice(-privateSuffixes[i].length) === privateSuffixes[i]) { return true; } }
-    if (host.indexOf(".") < 0 && host.indexOf(":") < 0) { return true; }
-    var v4 = host.match(/^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/);
-    if (v4) {
-      var a = Number(v4[1]), b = Number(v4[2]);
-      return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
-    }
-    if (host.indexOf(":") >= 0) { return /^(fc|fd|fe[89ab])/i.test(host); }
-    return false;
-  }
+  var isPrivateHost = ${isPrivateHost};
 
   function shouldProxy(resolved) {
     if (resolved.protocol === "file:") { return true; }
@@ -172,14 +126,23 @@ function createBrowserBridgeScript(finalUrl, targetId, accessToken = "") {
     return proxyPrefix + "/" + resolved.protocol.replace(/:$/, "") + "/" + (resolved.host || "-") + resolved.pathname + resolved.search + resolved.hash;
   }
 
+  // A page that builds URLs from location.origin gets the dock's host; it means its own.
+  function ownUrl(resolved) {
+    if (resolved.host !== window.location.host || /^\\/p\\/|^\\/api\\/url-resource/.test(resolved.pathname)) { return resolved; }
+    return new URL(resolved.pathname + resolved.search + resolved.hash, finalUrl);
+  }
+
   // Absolute target URLs and root-relative paths need rerouting; plain
   // relative references already resolve under the proxy path.
   function reroute(value) {
     var text = String(value || "");
-    if (!text || text.indexOf("/p/") === 0 || text.indexOf("/api/") === 0 || text.charAt(0) === "#") { return ""; }
+    if (!text || text.indexOf("/p/") === 0 || text.indexOf("${PROXY_PATH}") === 0 || text.charAt(0) === "#") { return ""; }
     var resolved;
     try {
-      if (/^(https?|file):/i.test(text)) { resolved = new URL(text); }
+      if (/^(https?|file):/i.test(text)) {
+        resolved = ownUrl(new URL(text));
+        if (resolved.host === window.location.host && resolved.pathname.indexOf("/p/") === 0) { return ""; }
+      }
       else if (text.charAt(0) === "/" && text.charAt(1) !== "/") { resolved = new URL(text, finalUrl); }
       else if (text.indexOf("//") === 0) { resolved = new URL(text, finalUrl); }
       else { return ""; }
@@ -203,7 +166,7 @@ function createBrowserBridgeScript(finalUrl, targetId, accessToken = "") {
       }
     } catch (error) {}
     try {
-      var targetResolved = new URL(href, finalUrl);
+      var targetResolved = ownUrl(new URL(href, finalUrl));
       if (/^(https?|file):$/i.test(targetResolved.protocol)) {
         return targetResolved.href;
       }
@@ -230,6 +193,16 @@ function createBrowserBridgeScript(finalUrl, targetId, accessToken = "") {
           if (rerouted) { input = rerouted; }
         } else if (input && typeof input.url === "string") {
           var reroutedRequest = reroute(input.url);
+          if (reroutedRequest && !/^(GET|HEAD)$/.test(input.method)) {
+            // Copying a Request turns its body into a stream, which HTTP/1.1 cannot send.
+            var original = input;
+            return original.blob().then(function (body) {
+              return nativeFetch.call(window, reroutedRequest, Object.assign({
+                method: original.method, headers: original.headers, body: body.size ? body : undefined,
+                cache: original.cache, credentials: original.credentials, redirect: original.redirect, signal: original.signal
+              }, init));
+            });
+          }
           if (reroutedRequest) { input = new Request(reroutedRequest, input); }
         }
       } catch (error) {}
@@ -254,7 +227,89 @@ function createBrowserBridgeScript(finalUrl, targetId, accessToken = "") {
     window.EventSource.prototype = NativeEventSource.prototype;
   }
 
+  if (window.WebSocket) {
+    var NativeWebSocket = window.WebSocket;
+    window.WebSocket = function (url, protocols) {
+      var next = String(url);
+      try {
+        var rerouted = reroute(new URL(next, window.location.href).href.replace(/^ws/i, "http"));
+        if (rerouted) { next = window.location.origin.replace(/^http/, "ws") + rerouted; }
+      } catch (error) {}
+      return protocols === undefined ? new NativeWebSocket(next) : new NativeWebSocket(next, protocols);
+    };
+    window.WebSocket.prototype = NativeWebSocket.prototype;
+    ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach(function (name) { window.WebSocket[name] = NativeWebSocket[name]; });
+  }
+
+  // An opaque origin may not start a worker from a URL (nor, in Chrome, a module
+  // worker from a blob), but it may from a data: URL that loads the script.
+  if (window.Worker) {
+    var NativeWorker = window.Worker;
+    window.Worker = function (url, options) {
+      var href = new URL(String(url), document.baseURI).href;
+      var isModule = Boolean(options && options.type === "module");
+      var source = "";
+      if (/^blob:/.test(href)) {
+        if (isModule) {
+          var request = new XMLHttpRequest();
+          nativeOpen.call(request, "GET", href, false);
+          request.send();
+          source = request.responseText;
+        }
+      } else if (!/^data:/.test(href)) {
+        href = new URL(reroute(href) || href, window.location.href).href;
+        source = isModule ? "import " + JSON.stringify(href) : "importScripts(" + JSON.stringify(href) + ")";
+      }
+      return new NativeWorker(source ? "data:text/javascript;charset=utf-8," + encodeURIComponent(source) : href, options);
+    };
+    window.Worker.prototype = NativeWorker.prototype;
+  }
+
+  var nativeWindowOpen = window.open;
+  window.open = function (url) {
+    var args = Array.prototype.slice.call(arguments);
+    var rerouted = url ? reroute(new URL(String(url), document.baseURI).href) : "";
+    if (rerouted) { args[0] = rerouted; }
+    return nativeWindowOpen.apply(window, args);
+  };
+
+  // Storage, cookies and changing the path throw in an opaque origin. Pages get
+  // storage that lasts as long as they do, no cookies, and an unchanged address.
+  function memoryStorage() {
+    var items = new Map();
+    var methods = {
+      getItem: function (key) { return items.has(String(key)) ? items.get(String(key)) : null; },
+      setItem: function (key, value) { items.set(String(key), String(value)); },
+      removeItem: function (key) { items.delete(String(key)); },
+      clear: function () { items.clear(); },
+      key: function (index) { return Array.from(items.keys())[index] || null; }
+    };
+    return new Proxy(methods, {
+      get: function (target, key) { return key === "length" ? items.size : key in target ? target[key] : items.get(key); },
+      set: function (target, key, value) { items.set(String(key), String(value)); return true; },
+      deleteProperty: function (target, key) { items.delete(String(key)); return true; },
+      ownKeys: function () { return Array.from(items.keys()); },
+      getOwnPropertyDescriptor: function (target, key) { return items.has(key) ? { value: items.get(key), enumerable: true, configurable: true } : undefined; }
+    });
+  }
+  ["localStorage", "sessionStorage"].forEach(function (name) {
+    try { window[name].length; } catch (error) {
+      try { Object.defineProperty(window, name, { value: memoryStorage(), configurable: true }); } catch (nested) {}
+    }
+  });
+  try { document.cookie; } catch (error) {
+    Object.defineProperty(document, "cookie", { get: function () { return ""; }, set: function () {}, configurable: true });
+  }
+  ["pushState", "replaceState"].forEach(function (name) {
+    var native = history[name];
+    history[name] = function (data, title, url) {
+      try { return native.call(history, data, title, url); } catch (error) { return native.call(history, data, title); }
+    };
+  });
+
   // Elements created or retargeted at runtime (img.src = "file:///..." or "/abs").
+  // A script or image starts loading as soon as it is set, so those are caught
+  // when set; the observer sees to markup.
   var watchedAttributes = ["src", "href", "poster", "data", "xlink:href"];
   function fixElement(element) {
     if (!element || element.nodeType !== 1) { return; }
@@ -266,6 +321,22 @@ function createBrowserBridgeScript(finalUrl, targetId, accessToken = "") {
       if (rerouted) { element.setAttribute(name, rerouted); }
     }
   }
+  [["HTMLScriptElement", "src"], ["HTMLImageElement", "src"], ["HTMLLinkElement", "href"]].forEach(function (entry) {
+    var prototype = window[entry[0]] && window[entry[0]].prototype;
+    var property = prototype && Object.getOwnPropertyDescriptor(prototype, entry[1]);
+    if (!property || !property.set) { return; }
+    Object.defineProperty(prototype, entry[1], {
+      configurable: true,
+      enumerable: property.enumerable,
+      get: property.get,
+      set: function (value) { property.set.call(this, reroute(value) || value); }
+    });
+  });
+  var nativeSetAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (name, value) {
+    var rerouted = watchedAttributes.indexOf(String(name).toLowerCase()) >= 0 && this.tagName.toLowerCase() !== "a" ? reroute(value) : "";
+    return nativeSetAttribute.call(this, name, rerouted || value);
+  };
   if (window.MutationObserver) {
     var observer = new MutationObserver(function (records) {
       for (var i = 0; i < records.length; i += 1) {
@@ -284,22 +355,38 @@ function createBrowserBridgeScript(finalUrl, targetId, accessToken = "") {
     observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: watchedAttributes });
   }
 
-  document.addEventListener("click", function (event) {
+  // Links go through the page that holds this one (the drawer or view.html),
+  // which renews the token and keeps address and history. A page's own handling
+  // comes first. Opened on its own, a page follows its links itself.
+  var alone = window.parent === window;
+  function followLink(event) {
     var link = event.target && event.target.closest ? event.target.closest("a[href]") : null;
-    if (!link || link.target === "_blank" || link.hasAttribute("download")) {
+    if (event.defaultPrevented || !link || link.hasAttribute("download") || (event.type === "auxclick" && event.button !== 1)) {
       return;
     }
     var url = toTargetUrl(link.getAttribute("href") || link.href);
     if (!url) {
       return;
     }
+    if (alone) {
+      var rerouted = reroute(link.getAttribute("href"));
+      if (rerouted) { link.href = rerouted; }
+      return;
+    }
     event.preventDefault();
+    var newTab = event.type === "auxclick" || event.ctrlKey || event.metaKey || link.target === "_blank";
+    if (newTab || event.shiftKey) {
+      post("browser:open", url, { window: event.shiftKey && !newTab });
+      return;
+    }
     post("browser:navigate", url);
-  }, true);
+  }
+  window.addEventListener("click", followLink);
+  window.addEventListener("auxclick", followLink);
 
   document.addEventListener("submit", function (event) {
     var form = event.target;
-    if (!form || !form.tagName || form.tagName.toLowerCase() !== "form") {
+    if (alone || event.defaultPrevented || !form || !form.tagName || form.tagName.toLowerCase() !== "form") {
       return;
     }
     var method = (form.getAttribute("method") || "get").toLowerCase();
@@ -320,7 +407,7 @@ function createBrowserBridgeScript(finalUrl, targetId, accessToken = "") {
       event.preventDefault();
       post("browser:navigate", next.href);
     } catch (error) {}
-  }, true);
+  });
 
   var lastTitle = null;
   function postTitle(type) {
@@ -417,46 +504,54 @@ function rewriteStyleAttribute(value, baseUrl, targetId, options = {}) {
   return rewriteCssResources(value, baseUrl, targetId, options);
 }
 
-function ensureAnonymousCrossoriginForProxyResources(html) {
-  return String(html).replace(
-    /<(script|img|video|audio|link)\b([^>]*\b(?:src|href)\s*=\s*(["'])(?:\/api\/url-resource\?|\/p\/)[^>]*?)>/gi,
-    (match, tagName, attributes) => {
-      if (/\scrossorigin\s*=/i.test(attributes)) {
-        return match;
-      }
+const START_TAG = `<[a-zA-Z](?:"[^"]*"|'[^']*'|[^'">])*>`;
 
-      const slash = /\/\s*$/.test(attributes) ? " /" : "";
-      const cleanAttributes = slash ? attributes.replace(/\/\s*$/, "").trimEnd() : attributes;
-      return `<${tagName}${cleanAttributes} crossorigin="anonymous"${slash}>`;
-    }
-  );
+function ensureAnonymousCrossoriginForProxyResources(html) {
+  return String(html).replace(new RegExp(START_TAG, "g"), (tag) =>
+    /^<(?:script|img|video|audio|link)\b/i.test(tag)
+      && /\s(?:src|href)\s*=\s*["'](?:\/api\/url-resource\?|\/p\/)/i.test(tag)
+      && !/\scrossorigin\b/i.test(tag)
+      ? tag.replace(/\s*(\/?)>$/, (end, slash) => ` crossorigin="anonymous"${slash ? " /" : ""}>`)
+      : tag);
 }
 
-function rewriteHtmlResources(html, baseUrl, targetId, options = {}) {
-  const rewrittenAttrs = String(html).replace(
-    /\s([a-zA-Z:-]+)\s*=\s*(["'])(.*?)\2/gs,
-    (match, rawName, quote, rawValue) => {
-      const name = rawName.toLowerCase();
-      let nextValue = rawValue;
-
-      if (REWRITABLE_ATTRS.has(name)) {
-        nextValue = rewriteReference(rawValue, baseUrl, targetId, options);
-      } else if (name === "srcset") {
-        nextValue = rewriteSrcset(rawValue, baseUrl, targetId, options);
-      } else if (name === "style") {
-        nextValue = rewriteStyleAttribute(rawValue, baseUrl, targetId, options);
-      }
-
-      return ` ${rawName}=${quote}${htmlEscapeAttribute(nextValue)}${quote}`;
-    }
-  );
-
-  const withCorsHints = ensureAnonymousCrossoriginForProxyResources(rewrittenAttrs);
-  const withoutRefresh = withCorsHints.replace(/<meta\b[^>]*http-equiv\s*=\s*(["'])refresh\1[^>]*>/gi, "");
-  if (options.injectBrowserBridge === false) {
-    return withoutRefresh;
+// One start tag: its references, the CORS hint, and no meta refresh (it would
+// leave the proxy).
+function rewriteTag(tag, baseUrl, targetId, options) {
+  if (/^<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b/i.test(tag)) {
+    return "";
   }
-  return injectBrowserBridge(withoutRefresh, options.finalUrl || baseUrl, targetId, options.accessToken);
+  const rewritten = tag.replace(/\s([a-zA-Z:-]+)\s*=\s*(["'])(.*?)\2/gs, (match, rawName, quote, rawValue) => {
+    const name = rawName.toLowerCase();
+    let nextValue = rawValue;
+    if (REWRITABLE_ATTRS.has(name)) {
+      nextValue = rewriteReference(rawValue, baseUrl, targetId, options);
+    } else if (name === "srcset") {
+      nextValue = rewriteSrcset(rawValue, baseUrl, targetId, options);
+    } else if (name === "style") {
+      nextValue = rewriteStyleAttribute(rawValue, baseUrl, targetId, options);
+    }
+    return nextValue === rawValue ? match : ` ${rawName}=${quote}${htmlEscapeAttribute(nextValue)}${quote}`;
+  });
+  return ensureAnonymousCrossoriginForProxyResources(rewritten);
+}
+
+const HTML_PARTS = new RegExp(`<!--[\\s\\S]*?-->|(<(script|style)\\b(?:"[^"]*"|'[^']*'|[^'">])*>)([\\s\\S]*?)(?=</\\2\\s*>)|${START_TAG}`, "gi");
+
+// Rewrites the tags and style sheets of a page. Script text and comments stay as
+// they are: a string that looks like an attribute is the script's own.
+function rewriteHtmlResources(html, baseUrl, targetId, options = {}) {
+  const rewritten = String(html).replace(HTML_PARTS, (part, openTag, element, text) => {
+    if (openTag) {
+      const body = element.toLowerCase() === "style" ? rewriteCssResources(text, baseUrl, targetId, options) : text;
+      return rewriteTag(openTag, baseUrl, targetId, options) + body;
+    }
+    return part.startsWith("<!--") ? part : rewriteTag(part, baseUrl, targetId, options);
+  });
+  if (options.injectBrowserBridge === false) {
+    return rewritten;
+  }
+  return injectBrowserBridge(rewritten, options.finalUrl || baseUrl, targetId, options.accessToken);
 }
 
 function contentTypeMainValue(contentType) {

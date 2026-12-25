@@ -1,6 +1,6 @@
 ---
 name: project-member
-description: Start a co-session (a long-lived Claude Code or Codex session in tmux that the user directs and that reports to the user) for one part of a project, give it its role, brief and team, and record it in the project's agents/ folder and Terminal Dock's Projects view. Use when the user asks to set up co-sessions or a project team, add a session for some part of a project ("建个 co-session 负责 eval", "开 S1 S2 S3", "拉一个 session 做 X"), or to record existing sessions as members of a project.
+description: Start a co-session (a long-lived Claude Code or Codex session in tmux that the user directs and that reports to the user) for one part of a project, give it its role, brief and team, and record it in the project's agents/ folder and Terminal Dock's Sessions list. Use when the user asks to set up co-sessions or a project team, add a session for some part of a project ("建个 co-session 负责 eval", "开 S1 S2 S3", "拉一个 session 做 X"), or to record existing sessions as members of a project.
 ---
 
 # Co-sessions
@@ -18,7 +18,7 @@ Two records, each with one job:
   each session's results in `agents/exp/<name>.md`. Create it with
   `agents-init` if it is missing.
 - **Terminal Dock** (display only): who belongs to the project, a one-line
-  role, and where the roadmap is. The dock's Projects view shows the team with
+  role, and where the roadmap is. The dock's Sessions list shows the team with
   each agent's state (busy, waiting, idle), links the roadmap with the number
   of decisions it lists as pending, and opens everything side by side. Written
   on **mc** with `project-admin.js`:
@@ -128,7 +128,7 @@ For Codex use `codex "\$prompt"` in the launcher.
   may wait on the folder trust prompt or its first permission prompt. Do not
   answer it; tell the user, who can answer in the dock.
 - Add the co-session to the roadmap's `sessions`.
-- Tell the user its name, role and tmux session; the dock's Projects view
+- Tell the user its name, role and tmux session; the dock's Sessions list
   shows the team and **Open all** shows every member as split views.
 
 ## Existing sessions

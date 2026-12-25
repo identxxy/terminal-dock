@@ -299,6 +299,84 @@ Result:
 | `windowId` | int | required |
 | `zoomed` | bool | required |
 
+### `get_conversation`
+
+A page of the conversation of the agent in the pane, read from its session file: the newest items, those `before` an offset, or those from offset `after` on. `start`/`end` are the offsets the page covers, `size` the file's; `reset` says the pane is on another session than `session` and the page is that one's newest. `available` false (with `reason`) when the pane has none. `dialog` says a prompt or picker is open in the terminal; `screen` is then the bottom of the screen, also on request (`screen`). `mode` is the permission mode the screen names, `statusline` the rows below the input box with their colours (SGR). Backends: tmux, mock.
+
+Payload:
+
+| field | type | |
+| --- | --- | --- |
+| `socket` | string | optional |
+| `windowId` | int | required |
+| `session` | string | optional |
+| `before` | int | optional |
+| `after` | int | optional |
+| `limit` | int | optional |
+| `screen` | bool | optional |
+
+Result:
+
+| field | type | |
+| --- | --- | --- |
+| `socket` | string | required |
+| `windowId` | int | required |
+| `available` | bool | required |
+| `reason` | string | optional |
+| `session` | string | optional |
+| `reset` | bool | optional |
+| `start` | int | optional |
+| `end` | int | optional |
+| `size` | int | optional |
+| `items` | [conversationItem](#shape-conversationitem)[] | required |
+| `status` | string | optional |
+| `dialog` | bool | optional |
+| `screen` | string | optional |
+| `mode` | string | optional |
+| `statusline` | string | optional |
+
+### `get_conversation_item`
+
+The full content of the conversation row at offset `at`. Backends: tmux, mock.
+
+Payload:
+
+| field | type | |
+| --- | --- | --- |
+| `socket` | string | optional |
+| `windowId` | int | required |
+| `session` | string | required |
+| `at` | int | required |
+
+Result:
+
+| field | type | |
+| --- | --- | --- |
+| `socket` | string | required |
+| `windowId` | int | required |
+| `blocks` | [conversationBlock](#shape-conversationblock)[] | required |
+
+### `get_conversation_prompts`
+
+The prompts typed in the pane's session, oldest first. Backends: tmux, mock.
+
+Payload:
+
+| field | type | |
+| --- | --- | --- |
+| `socket` | string | optional |
+| `windowId` | int | required |
+
+Result:
+
+| field | type | |
+| --- | --- | --- |
+| `socket` | string | required |
+| `windowId` | int | required |
+| `available` | bool | required |
+| `session` | string | required |
+| `prompts` | [conversationPrompt](#shape-conversationprompt)[] | required |
+
 ### `fetch_url`
 
 Fetch a file://, http:// or https:// URL from the target host for the Browser (whole body, size-capped). Backends: shared (any host, no terminal needed).
@@ -390,7 +468,7 @@ Middle level (kitty tab, tmux window).
 
 ### Shape: window
 
-Selectable pane. `id` is what every pane action's `windowId` names; tmux ids start at 0.
+Selectable pane. `id` is what every pane action's `windowId` names; tmux ids start at 0. `agent` and `agent_status` (busy, waiting, idle) are what td-hook last recorded for it.
 
 | field | type | |
 | --- | --- | --- |
@@ -410,6 +488,8 @@ Selectable pane. `id` is what every pane action's `windowId` names; tmux ids sta
 | `pane_count` | int | optional |
 | `cmdline` | string[] | optional |
 | `foreground_processes` | object[] | optional |
+| `agent` | string | optional |
+| `agent_status` | string | optional |
 
 ### Shape: windowGeometry
 
@@ -436,6 +516,48 @@ One pane drawn in place inside the window (Screen extent only).
 | `alternate_on` | bool | required |
 | `title` | string | required |
 | `text` | string | required |
+
+### Shape: conversationItem
+
+One entry of an agent conversation. `kind`: prompt, text, thinking, tool, result (of the `tool` with that id), message (another session, `from`), command (slash command), note, summary, compact, queue (`op` on the agent's input queue). `more` marks clipped text; get_conversation_item has all of it.
+
+| field | type | |
+| --- | --- | --- |
+| `id` | string | required |
+| `at` | int | required |
+| `time` | string | required |
+| `kind` | string | required |
+| `text` | string | required |
+| `more` | bool | required |
+| `tool` | string | optional |
+| `name` | string | optional |
+| `from` | string | optional |
+| `error` | bool | optional |
+| `lines` | int | optional |
+| `images` | int | optional |
+| `op` | string | optional |
+| `system` | bool | optional |
+
+### Shape: conversationPrompt
+
+A prompt the user typed and the offset of its row.
+
+| field | type | |
+| --- | --- | --- |
+| `at` | int | required |
+| `time` | string | required |
+| `text` | string | required |
+
+### Shape: conversationBlock
+
+Full content of a row: a tool's `input` (JSON), its `result`, or `text`.
+
+| field | type | |
+| --- | --- | --- |
+| `type` | string | required |
+| `tool` | string | required |
+| `text` | string | required |
+| `more` | bool | required |
 
 ### Shape: fetched
 

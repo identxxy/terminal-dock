@@ -183,8 +183,9 @@ function renderScreenText(text, options = {}) {
 }
 
 function updateLatestOutputButton() {
+  const extent = activeExtent();
   const awayFromLatest =
-    activeExtent() === "all" ? !state.allTextFollowTail : viewportScrolledBack;
+    extent === "chat" ? activeOutput.__chat?.view?.followTail === false : extent === "all" ? !state.allTextFollowTail : viewportScrolledBack;
   const hidden = !hasSelectedWindow() || !awayFromLatest;
   if (elements.latestOutputBtn.hidden !== hidden) {
     elements.latestOutputBtn.hidden = hidden;
@@ -199,6 +200,11 @@ async function jumpToLatestOutput() {
   }
 
   pendingScrollLines = 0;
+  if (activeExtent() === "chat") {
+    await refreshChat({ scrollToBottom: true });
+    updateLatestOutputButton();
+    return;
+  }
   if (activeExtent() === "all") {
     state.allTextFollowTail = true;
     updateLatestOutputButton();
@@ -395,6 +401,10 @@ async function fitPaneToScreen(options = {}) {
     }
     return null;
   }
+  if (options.force && activeExtent() === "chat") {
+    setStatus("Chat needs no pane size; switch to the terminal to fit the pane.", "neutral");
+    return null;
+  }
   const pane = state.flatWindows.find((window) => Number(window.id) === Number(state.selectedWindowId));
   const cells = measureScreenCells();
   // Split panes share the window, so the window is what must match the view.
@@ -453,6 +463,8 @@ async function fitPaneToScreen(options = {}) {
 
 function renderViewerMeta() {
   renderUploadQueue();
+  syncChatPanel();
+  renderQuickKeys();
   const windowInfo = state.flatWindows.find((window) => Number(window.id) === Number(state.selectedWindowId));
 
   if (!windowInfo) {
@@ -461,9 +473,9 @@ function renderViewerMeta() {
   }
 
   elements.viewerMeta.innerHTML = `
-    <strong>${escapeHtml(windowInfo.title || `Pane ${windowInfo.id}`)}</strong>
+    <strong>${escapeHtml(paneTitle(windowInfo))}</strong>
     <span>pane #${windowInfo.id}</span>
-    <span>${escapeHtml(windowInfo.cwd || "")}</span>
+    <span class="viewer-cwd">${escapeHtml(windowInfo.cwd || "")}</span>
   `;
 }
 
@@ -620,10 +632,14 @@ async function scrollRemoteWindow(lines, options = {}) {
 
 async function setScreenExtent(extent) {
   const nextExtent = extent === "all" ? "all" : "screen";
-  if (state.screenExtent === nextExtent) {
+  const leavingChat = activeExtent() === "chat";
+  if (state.screenExtent === nextExtent && !leavingChat) {
     return;
   }
 
+  if (leavingChat) {
+    chatTerminalPanes.add(chatKey(currentActor()));
+  }
   state.screenExtent = nextExtent;
   state.screenExtentExplicit = true;
   state.allTextFollowTail = true;
@@ -635,6 +651,7 @@ async function setScreenExtent(extent) {
   }
 
   applyUiState();
+  syncChatPanel();
   await refreshScreen({ force: true, scrollToBottom: true });
   setStatus(
     nextExtent === "all"

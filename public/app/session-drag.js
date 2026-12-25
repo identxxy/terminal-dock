@@ -117,8 +117,9 @@ function handlePaneDragPointerUp(event) {
     cancelPaneDrag();
     return;
   }
+  // A pane can be listed under two projects, and collapsed groups list none.
   const ids = [...elements.sessionTree.querySelectorAll(".pane-item[data-window-id]")].map((node) => Number(node.dataset.windowId));
-  state.paneOrder[paneOrderKey()] = ids;
+  state.paneOrder[paneOrderKey()] = [...new Set([...ids, ...(state.paneOrder[paneOrderKey()] || [])])];
   savePaneOrder();
   suppressSessionClickUntil = Date.now() + 650;
   cancelPaneDrag();

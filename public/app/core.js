@@ -3,7 +3,7 @@
 
 const STORAGE_KEY = "kitty-remote-deck-ui";
 // Controls inside a pane card that must not select or drag the pane.
-const PANE_CARD_CONTROLS = "[data-close-kind], [data-project-pick]";
+const PANE_CARD_CONTROLS = "[data-close-kind], [data-pane-menu]";
 
 const DEBUG_STORAGE_KEY = "kitty-remote-deck-debug";
 
@@ -101,7 +101,7 @@ const INPUT_HISTORY_UTILS = window.KRDInputHistory;
 
 const PANE_ORDER_UTILS = window.KRDPaneOrder;
 
-const COMPOSER_PLACEHOLDER = "Enter sends · Shift+Enter newline · Alt+Enter sends without ⏎";
+const COMPOSER_PLACEHOLDER = "Enter sends · Shift+Enter for a new line";
 
 const PANE_TREE = window.KRDPaneTree;
 
@@ -113,6 +113,10 @@ const TERMINAL_LINES = window.KRDTerminalLines;
 
 const PANE_FIT = window.KRDPaneFit;
 
+const CHAT_MARKDOWN = window.KRDMarkdown;
+
+const CONVERSATION = window.KRDConversation;
+
 const PANE_LAYOUT_STORAGE_KEY = "kitty-remote-deck.paneLayout.v1";
 
 const SECONDARY_VIEW_POLL_MS = 2000;
@@ -120,7 +124,7 @@ const SECONDARY_VIEW_POLL_MS = 2000;
 // With a live tmux event stream, polling is only a safety net.
 const LIVE_POLL_MS = 15000;
 
-const LIVE_MIN_GAP_MS = { screen: 120, all: 600 };
+const LIVE_MIN_GAP_MS = { screen: 120, all: 600, chat: 700 };
 
 const LIVE_RESUBSCRIBE_DEBOUNCE_MS = 150;
 
@@ -146,9 +150,9 @@ const DEFAULT_TARGET_FORM = {
 // server's business (server/backend_contract.js). A new backend adds an entry
 // here and an <option> in index.html.
 const BACKEND_FEATURES = {
-  kitty: { flatPanes: false, nestedCreate: true, closeSession: false, closeVerb: "Close", paneResize: false, zoom: false, live: false },
-  tmux: { flatPanes: true, nestedCreate: false, closeSession: true, closeVerb: "Kill", paneResize: true, zoom: true, live: true },
-  mock: { flatPanes: true, nestedCreate: false, closeSession: true, closeVerb: "Kill", paneResize: true, zoom: true, live: false }
+  kitty: { flatPanes: false, nestedCreate: true, closeSession: false, closeVerb: "Close", paneResize: false, zoom: false, live: false, chat: false },
+  tmux: { flatPanes: true, nestedCreate: false, closeSession: true, closeVerb: "Kill", paneResize: true, zoom: true, live: true, chat: true },
+  mock: { flatPanes: true, nestedCreate: false, closeSession: true, closeVerb: "Kill", paneResize: true, zoom: true, live: false, chat: true }
 };
 
 const BACKEND_DEFAULTS = {
@@ -268,6 +272,8 @@ const state = {
   // The right sidebar: open or not, which tab (Browser list or History) shows, and its width.
   secondaryVisible: true,
   secondaryTab: "history",
+  // Ids of the project groups folded in Sessions; "" is Other sessions.
+  collapsedProjects: [],
   secondaryWidth: SECONDARY_WIDTH_RANGE.default
 };
 
@@ -293,11 +299,7 @@ const elements = {
   showSshViewBtn: document.querySelector("#showSshViewBtn"),
   showSessionsViewBtn: document.querySelector("#showSessionsViewBtn"),
   showLayoutsViewBtn: document.querySelector("#showLayoutsViewBtn"),
-  showProjectsViewBtn: document.querySelector("#showProjectsViewBtn"),
-  projectsSidebarView: document.querySelector("#projectsSidebarView"),
-  projectsList: document.querySelector("#projectsList"),
-  newProjectBtn: document.querySelector("#newProjectBtn"),
-  reloadProjectsBtn: document.querySelector("#reloadProjectsBtn"),
+  previewTabLink: document.querySelector("#previewTabLink"),
   showHarborViewBtn: document.querySelector("#showHarborViewBtn"),
   harborSidebarView: document.querySelector("#harborSidebarView"),
   harborSummary: document.querySelector("#harborSummary"),
@@ -336,6 +338,10 @@ const elements = {
   testTargetBtn: document.querySelector("#testTargetBtn"),
   connectTargetBtn: document.querySelector("#connectTargetBtn"),
   newTargetBtn: document.querySelector("#newTargetBtn"),
+  cancelTargetBtn: document.querySelector("#cancelTargetBtn"),
+  appMenu: document.querySelector("#appMenu"),
+  appMenuBtn: document.querySelector("#appMenuBtn"),
+  appMenuPopover: document.querySelector("#appMenuPopover"),
   decreaseFontBtn: document.querySelector("#decreaseFontBtn"),
   increaseFontBtn: document.querySelector("#increaseFontBtn"),
   fontSizeValue: document.querySelector("#fontSizeValue"),
@@ -349,7 +355,6 @@ const elements = {
   targetHealth: document.querySelector("#targetHealth"),
   targetStatus: document.querySelector("#targetStatus"),
   savedTargets: document.querySelector("#savedTargets"),
-  targetSelect: document.querySelector("#targetSelect"),
   targetTransport: document.querySelector("#targetTransport"),
   socketSelect: document.querySelector("#socketSelect"),
   sessionSummary: document.querySelector("#sessionSummary"),
@@ -357,7 +362,6 @@ const elements = {
   mobilePaneSwitcher: document.querySelector("#mobilePaneSwitcher"),
   mobileBackToConnectBtn: document.querySelector("#mobileBackToConnectBtn"),
   mobileBackToSessionsBtn: document.querySelector("#mobileBackToSessionsBtn"),
-  mobileConnectTargetBtn: document.querySelector("#mobileConnectTargetBtn"),
   mobileTerminalWidthBtn: document.querySelector("#mobileTerminalWidthBtn"),
   editorPane: document.querySelector("#editorPane"),
   viewerMeta: document.querySelector("#viewerMeta"),
@@ -385,6 +389,7 @@ const elements = {
   urlPreviewFrame: document.querySelector("#urlPreviewFrame"),
   screenModeBtn: document.querySelector("#screenModeBtn"),
   allTextModeBtn: document.querySelector("#allTextModeBtn"),
+  chatViewBtn: document.querySelector("#chatViewBtn"),
   editorMenu: document.querySelector("#editorMenu"),
   editorMenuBtn: document.querySelector("#editorMenuBtn"),
   editorMenuPopover: document.querySelector("#editorMenuPopover"),
@@ -411,6 +416,9 @@ const elements = {
   specialKeyMenu: document.querySelector("#specialKeyMenu"),
   specialKeyMenuBtn: document.querySelector("#specialKeyMenuBtn"),
   specialKeyMenuPopover: document.querySelector("#specialKeyMenuPopover"),
+  specialKeyList: document.querySelector("#specialKeyList"),
+  quickKeys: document.querySelector("#quickKeys"),
+  composerToolbar: document.querySelector(".composer-toolbar"),
   sendForm: document.querySelector("#sendForm"),
   sendTextInput: document.querySelector("#sendTextInput"),
   composerStack: document.querySelector("#composerStack"),
@@ -572,7 +580,11 @@ function selectedPane() {
 // Alternate-screen apps (Claude Code fullscreen, vim) keep no scrollback, so the
 // All view would only show stale shell history. Such panes always use the
 // viewport semantics, and scroll gestures become the app's PgUp/PgDn keys.
+// "chat" when the Chat view covers the terminal (see chat.js).
 function activeExtent() {
+  if (chatShownFor(currentActor())) {
+    return "chat";
+  }
   return selectedPane()?.alternate_on ? "screen" : state.screenExtent;
 }
 
