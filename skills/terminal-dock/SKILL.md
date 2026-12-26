@@ -34,7 +34,7 @@ printf '%s' "$msg" | ~/.local/bin/td send HOST:TARGET - --enter   # multi-line t
 - `ls --json` gives `[{host, display, error, sessions: [{name, windows,
   attached, activity, command, path, panes: [{id, window, windowName, index,
   active, command, cwd, title, width, height, alternate}]}]}]`. `activity` is a
-  Unix time; `attached` > 0 means a person is looking at it now.
+  Unix time; `attached` counts terminals, not docks that show it.
 - `alternate: true` means a full-screen program (vim, less, top, Claude Code
   in fullscreen mode): only the current screen exists there, so
   `--lines`/`--all` add history from before the program started, not the
@@ -59,8 +59,8 @@ in one message) prefixed with `[td from HOST:PANE]`, and with `--enter` it
 presses Enter only after the text shows up on screen: on a dialog or menu the
 paste is swallowed, Enter is not pressed, and td exits 3. Every send is logged
 to `~/.local/state/terminal-dock/audit.jsonl` on the target host. It also
-refuses (exit 3) when the session is attached (a terminal or the dock: a
-person may be typing there), when the pane is your own or in copy mode, and
+refuses (exit 3) when a terminal is attached to the session or someone typed
+there through the dock in the last 5 seconds, when the pane is your own or in copy mode, and
 when the text has control characters.
 
 - Send only when the user asked you to message that session or agent, or

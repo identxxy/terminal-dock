@@ -97,11 +97,12 @@ test("control client argv targets the session locally or over ssh", () => {
     "/tmp/tmux-501/default",
     "-C",
     "attach-session",
+    "-r",
     "-t",
     "$3"
   ]);
   const ssh = controlClientArgv({ transport: "ssh", sshTarget: "gpu-box" }, description);
   assert.equal(ssh[0], "ssh");
   assert.equal(ssh[1], "gpu-box");
-  assert.equal(ssh[2], "exec '/opt/homebrew/bin/tmux' '-S' '/tmp/tmux-501/default' '-C' 'attach-session' '-t' '$3'");
+  assert.equal(ssh[2], "exec '/opt/homebrew/bin/tmux' '-S' '/tmp/tmux-501/default' '-C' 'attach-session' '-r' '-t' '$3'");
 });

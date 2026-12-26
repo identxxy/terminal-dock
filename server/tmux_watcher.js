@@ -26,10 +26,11 @@ function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'"'"'`)}'`;
 }
 
-// argv for a control-mode client of one session, locally or through ssh.
+// argv for a control-mode client of one session, locally or through ssh. Read-only, so
+// that `td send` can tell a dock that watches from a client someone types in.
 function controlClientArgv(target, description) {
   const tmux = description.tmuxBinary || "tmux";
-  const args = ["-S", description.socket, "-C", "attach-session", "-t", description.sessionId];
+  const args = ["-S", description.socket, "-C", "attach-session", "-r", "-t", description.sessionId];
   if (target.transport === "ssh") {
     return ["ssh", target.sshTarget, `exec ${shellQuote(tmux)} ${args.map(shellQuote).join(" ")}`];
   }

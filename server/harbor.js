@@ -451,7 +451,7 @@ function createHarbor(options) {
       await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
     }
     const prefix = `[harbor ${request.id} from "${tokenRecord.to.replace(/"/g, "'")}" · ${tokenRecord.id}]`;
-    // --force: the owner granted this pane, and the dock watching it counts as attached.
+    // --force: the owner granted this pane, whether or not they have it open.
     const sent = await td(["send", target, "-", "--enter", "--force", "--prefix", prefix, "--json"], request.text, 30000);
     if (sent.code !== 0) {
       await td(["harbor", "deactivate", target], "", 30000);

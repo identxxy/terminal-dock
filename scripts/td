@@ -20,7 +20,8 @@ local tmux plus every host in ~/.config/td/hosts, reached over ssh.
   td send HOST:TARGET TEXT  paste TEXT ("-" reads stdin) into a pane, prefixed with
                           "[td from HOST:PANE]"; --enter submits it. Only to panes
                           whose foreground program is Claude Code or Codex; refused
-                          (exit 3) otherwise, when a terminal or the dock is attached
+                          (exit 3) otherwise, when a terminal is attached or someone
+                          typed there through the dock in the last 5 seconds
                           (--force), when the pane is your own, in copy mode, or the
                           text has control characters; --raw drops the prefix.
                           Every send is appended to the target host's
@@ -68,8 +69,12 @@ ESCAPE = re.compile(r"\x1b\[([0-9;:]*)([A-Za-z])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\
 # is drawn dim after them and is not something the user typed.
 PROMPT_MARKERS = ("❯", "›")
 CAT_FIELDS = ["pane_id", "session_name", "window_index", "pane_index", "pane_width", "pane_height", "cursor_x", "cursor_y", "alternate_on", "history_size", "pane_current_command"]
+# client_control_mode and client_readonly of a dock that only watches a session.
+DOCK_WATCHER = "11"
 LIST_SCRIPT = (
-    PATH_PREFIX + "tmux {sock} list-sessions -F '#{{session_name}}{sep}#{{session_windows}}{sep}#{{session_attached}}{sep}#{{session_activity}}' 2>/dev/null; "
+    PATH_PREFIX + "tmux {sock} list-sessions -F '#{{session_name}}{sep}#{{session_windows}}{sep}#{{session_activity}}' 2>/dev/null; "
+    "echo '--clients--'; "
+    "tmux {sock} list-clients -F '#{{client_control_mode}}#{{client_readonly}}{sep}#{{session_name}}' 2>/dev/null; "
     "echo '--panes--'; "
     "tmux {sock} list-panes -a -F '" + "{sep}".join(f"#{{{{{field}}}}}" for field in PANE_FIELDS) + "' 2>/dev/null; "
     # Agent status per pane, written by td-hook (one JSON line per file).
@@ -118,8 +123,13 @@ def list_host(alias, display, socket):
     sessions, panes, agents = [], {}, {}
     section = ""
     for line in completed.stdout.splitlines():
-        if line in ("--panes--", "--agents--"):
+        if line in ("--clients--", "--panes--", "--agents--"):
             section = line
+            continue
+        if section == "--clients--":
+            flags, _, name = line.partition(SEP)
+            for session in sessions:
+                session["attached"] += session["name"] == name and flags != DOCK_WATCHER
             continue
         if section == "--agents--":
             path, _, text = line.partition(SEP)
@@ -136,8 +146,8 @@ def list_host(alias, display, socket):
                 panes.setdefault(fields[0], []).append(dict(zip(PANE_FIELDS, fields)))
             continue
         fields = line.split(SEP)
-        if len(fields) == 4:
-            sessions.append({"name": fields[0], "windows": int(fields[1] or 0), "attached": int(fields[2] or 0), "activity": int(fields[3] or 0)})
+        if len(fields) == 3:
+            sessions.append({"name": fields[0], "windows": int(fields[1] or 0), "attached": 0, "activity": int(fields[2] or 0)})
     for session in sessions:
         session_panes = panes.get(session["name"], [])
         active = next((pane for pane in session_panes if pane["window_active"] == "1" and pane["pane_active"] == "1"), {})
@@ -533,8 +543,8 @@ def send_command(args, hosts, aliases, options):
     sock = f"-L {shlex.quote(options.socket)}" if options.socket else ""
     quoted = shlex.quote(target)
     probe = PATH_PREFIX + (
-        f"hostname; tmux {sock} display-message -p -t {quoted} '#{{pane_id}}{SEP}#{{session_name}}{SEP}#{{pane_in_mode}}{SEP}#{{pane_tty}}' "
-        f"&& tmux {sock} list-clients -t \"$(tmux {sock} display-message -p -t {quoted} '#{{session_name}}')\" -F 'client{SEP}#{{client_control_mode}}' "
+        f"hostname; date +%s; tmux {sock} display-message -p -t {quoted} '#{{pane_id}}{SEP}#{{session_name}}{SEP}#{{pane_in_mode}}{SEP}#{{pane_tty}}{SEP}#{{@td_input_until}}' "
+        f"&& tmux {sock} list-clients -t \"$(tmux {sock} display-message -p -t {quoted} '#{{session_name}}')\" -F 'client{SEP}#{{client_control_mode}}#{{client_readonly}}' "
         f"&& t=$(tmux {sock} display-message -p -t {quoted} '#{{pane_tty}}') && ps -t \"${{t#/dev/}}\" -o pid= -o tpgid= -o args="
     )
     completed = subprocess.run(remote_command(alias, probe), capture_output=True, timeout=30, check=False)
@@ -542,10 +552,11 @@ def send_command(args, hosts, aliases, options):
         error = completed.stderr.decode(errors="replace").strip().splitlines()
         sys.exit(f"{alias}: {error[-1] if error else f'exit {completed.returncode}'}")
     lines = completed.stdout.decode(errors="replace").splitlines()
-    remote_host, (pane, session, in_mode, _tty) = lines[0], lines[1].split(SEP)
-    clients = [line.split(SEP)[1] for line in lines[2:] if line.startswith(f"client{SEP}")]
-    terminals, docks = clients.count("0"), clients.count("1")
-    agent, foreground = foreground_agent([line for line in lines[2:] if not line.startswith(f"client{SEP}")])
+    remote_host, remote_time = lines[:2]
+    pane, session, in_mode, _tty, input_until = lines[2].split(SEP)
+    clients = [line.split(SEP)[1] for line in lines[3:] if line.startswith(f"client{SEP}")]
+    attached = sum(flags != DOCK_WATCHER for flags in clients)
+    agent, foreground = foreground_agent([line for line in lines[3:] if not line.startswith(f"client{SEP}")])
 
     me = os.environ.get("TMUX_PANE", "")
     if me and pane == me and remote_host == os.uname().nodename:
@@ -554,8 +565,10 @@ def send_command(args, hosts, aliases, options):
         refuse(options, f"{alias}:{pane} runs {foreground or 'nothing'!r}, not Claude Code or Codex; td send only writes to agents")
     if in_mode == "1":
         refuse(options, f"{alias}:{pane} is in copy mode; text would not reach the program")
-    if (terminals or docks) and not options.force:
-        refuse(options, f"{alias}:{session} is attached ({terminals} terminal, {docks} dock); someone may be typing there, use --force only when the user asked for this pane")
+    if input_until.isdigit() and int(input_until) > int(remote_time) and not options.force:
+        refuse(options, f"{alias}:{session} got input through the dock in the last 5 seconds; someone may be typing there")
+    if attached and not options.force:
+        refuse(options, f"{alias}:{session} is attached ({attached} client); someone may be typing there, use --force only when the user asked for this pane")
 
     sender = f"{local_name(hosts)}:{me or '-'}"
     body = text if options.raw else f"{options.prefix or f'[td from {sender}]'} {text}"

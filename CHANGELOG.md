@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.2
+
+- `KRD_LOCAL_LOGIN=1`: a browser on the dock's own machine opens `http://localhost:3040` without a device token.
+- `KRD_TAILSCALE_NAMES=name,name.tailnet.ts.net`: a dock bound to its machine's tailnet address (`BIND_HOST=100.x.y.z`) lets tailnet peers in without a device token, by address or by these names, over plain HTTP and without `tailscale serve`.
+- Both refuse requests that came through a tunnel or proxy, other sites' pages, and requests that no page of the dock made (`curl`, a previewed page's redirect): those still need a token.
+- tmux: `New Session` works while no tmux server runs, and Sessions is empty then instead of an error. A server the dock starts gets a systemd scope of its own, so restarting the dock's service leaves its sessions alone, and its shells no longer inherit the dock's `PORT`, `BIND_HOST` and `NODE_ENV`.
+- `td send` no longer refuses a session because a dock shows it: the dock's watcher is a read-only client now. It refuses for 5 seconds after someone typed there through a dock, and while a terminal is attached, as before. `attached` in `td ls --json` leaves out watching docks too.
+
 ## v1.4.1
 
 - Chat: the next prompt Claude Code suggests in its input box shows in the empty composer. `Tab`, `→` or the button beside it puts it there to edit and send. `→` no longer accepts it inside the terminal, where Chat covers it.

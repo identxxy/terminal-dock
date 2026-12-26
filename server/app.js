@@ -1,4 +1,5 @@
 const http = require("http");
+const net = require("net");
 const fsp = require("fs").promises;
 const path = require("path");
 const { URL } = require("url");
@@ -42,6 +43,55 @@ function tailnetIdentity(config, request) {
   return { device: { id: "tailnet", label: `tailnet: ${login}` }, holder: TAILNET_HOLDER };
 }
 
+// Direct access without a device token, both forms off by default: localLogin for a
+// browser on this machine (or behind `ssh -L`), tailscaleNames for tailnet peers when
+// the dock is bound to its tailnet address. A tunnel such as cloudflared also connects
+// from loopback, so the address alone proves nothing: the request must name the dock by
+// one of its own names, which also stops DNS rebinding, and carry no proxy header.
+const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const LOOPBACK_NAMES = ["localhost", "127.0.0.1", "[::1]"];
+const PROXY_HEADERS = /^(cf-.*|cdn-loop|forwarded|x-forwarded-.*|x-real-ip|tailscale-.*)$/;
+const TAILNET = new net.BlockList();
+TAILNET.addSubnet("100.64.0.0", 10);
+const isTailnetAddress = (address) => net.isIPv4(address || "") && TAILNET.check(address);
+
+function directHolder(config, request) {
+  const { headers, socket } = request;
+  const hostname = (headers.host || "").toLowerCase().replace(/:\d+$/, "");
+  if (socket.localPort === config.trustedPort || Object.keys(headers).some((name) => PROXY_HEADERS.test(name))) {
+    return "";
+  }
+  if (config.localLogin && LOOPBACK_ADDRESSES.has(socket.remoteAddress) && LOOPBACK_NAMES.includes(hostname)) {
+    return "local";
+  }
+  if (config.tailscaleNames.length && socket.localAddress === config.host
+    && isTailnetAddress(config.host) && isTailnetAddress(socket.remoteAddress)
+    && [config.host, ...config.tailscaleNames].includes(hostname)) {
+    return "tailnet-direct";
+  }
+  return "";
+}
+
+// Browsers send no Sec-Fetch-Site to a plain http:// name. The Referer then has to be a
+// page of the dock: other sites cannot fake it, and the helper that follows a previewed
+// page's redirect here sends none.
+function isOwnPage(request) {
+  const { host, origin, referer } = request.headers;
+  const site = request.headers["sec-fetch-site"];
+  if (site) {
+    return OWN_FETCH_SITES.has(site);
+  }
+  return String(referer || "").startsWith(`http://${host}/`) && (!origin || origin === `http://${host}`);
+}
+
+function directIdentity(config, request) {
+  const holder = directHolder(config, request);
+  if (!holder || !isOwnPage(request)) {
+    return null;
+  }
+  return { device: { id: holder, label: holder === "local" ? "localhost" : `tailnet: ${request.socket.remoteAddress}` }, holder };
+}
+
 // Everything the routes need, built once per server. Tests pass their own
 // data directory and a stub `runHelper` instead of the Python helper.
 async function createContext(options = {}) {
@@ -53,7 +103,9 @@ async function createContext(options = {}) {
     rootDir: ROOT_DIR,
     publicDir: path.join(ROOT_DIR, "public"),
     clientDebugLogFile: path.join(tmpDir, "client-debug.log"),
-    trustedPort: Number(options.trustedPort || 0)
+    trustedPort: Number(options.trustedPort || 0),
+    localLogin: Boolean(options.localLogin),
+    tailscaleNames: options.tailscaleNames || []
   };
   const authManager = createAuthManager(options.authFile || path.join(dataDir, "auth.json"));
   const targetStore = createTargetStore(path.join(dataDir, "targets.json"));
@@ -64,14 +116,20 @@ async function createContext(options = {}) {
   const runHelper = options.runHelper || ((target, action, payload, timeoutMs) =>
     runHelperAction(target, action, payload, { cwd: ROOT_DIR, helperSource, timeoutMs: timeoutMs || 20000 }));
   const previewAccess = createPreviewAccess({ ttlMs: options.previewAccessTtlMs });
-  const isHolderActive = async (request, holder) => holder === TAILNET_HOLDER
-    ? Boolean(config.trustedPort) && request.socket.localPort === config.trustedPort
-    : Boolean(holder) && isHolderSignedIn(authManager, holder);
+  const isHolderActive = async (request, holder) => {
+    if (holder === TAILNET_HOLDER) {
+      return Boolean(config.trustedPort) && request.socket.localPort === config.trustedPort;
+    }
+    if (holder === "local" || holder === "tailnet-direct") {
+      return directHolder(config, request) === holder;
+    }
+    return Boolean(holder) && isHolderSignedIn(authManager, holder);
+  };
 
   return {
     config,
     authManager,
-    authenticate: (request) => tailnetIdentity(config, request) || authenticateSession(authManager, request.headers.cookie || ""),
+    authenticate: (request) => tailnetIdentity(config, request) || directIdentity(config, request) || authenticateSession(authManager, request.headers.cookie || ""),
     targetStore,
     layoutStore: createLayoutStore(path.join(dataDir, "layouts.json")),
     projectStore: createProjectStore(path.join(dataDir, "projects.json")),
@@ -114,7 +172,8 @@ async function createApp(options = {}) {
     // view.html makes the target fetch the page it names. When another site's
     // link led here, it asks first.
     if (requestUrl.pathname === "/view.html" && !requestUrl.searchParams.has("ask")
-      && ["cross-site", "same-site"].includes(request.headers["sec-fetch-site"])) {
+      && (["cross-site", "same-site"].includes(request.headers["sec-fetch-site"])
+        || (directHolder(context.config, request) && !isOwnPage(request)))) {
       requestUrl.searchParams.set("ask", "1");
       response.writeHead(302, { Location: `/view.html${requestUrl.search}`, "Cache-Control": "no-store" });
       response.end();

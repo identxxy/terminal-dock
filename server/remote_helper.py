@@ -744,7 +744,7 @@ def get_tmux_binary():
 
 
 def run_tmux(args, socket, stdin_text=None):
-    command = [get_tmux_binary(), "-S", socket, *args]
+    command = [get_tmux_binary(), *(["-S", socket] if socket else []), *args]
     completed = subprocess.run(
         command,
         input=stdin_text,
@@ -893,9 +893,20 @@ def tmux_capture(window_id, socket, extent, scroll_offset=0):
     return run_tmux(args, socket), offset
 
 
-def tmux_action_test():
+def tmux_socket_selection():
+    # The live sockets and the one to show, "" while no server runs.
     sockets = discover_sockets()
-    selected_socket = resolve_socket(PAYLOAD.get("socket") or "") if sockets else ""
+    for path in (PAYLOAD.get("socket"), DEFAULT_SOCKET):
+        # An explicit socket can be outside the discovery glob.
+        if path and path not in sockets and socket_is_live(path):
+            sockets.append(path)
+        if path in sockets:
+            return sockets, path
+    return sockets, sockets[0] if sockets else ""
+
+
+def tmux_action_test():
+    sockets, selected_socket = tmux_socket_selection()
     tree = tmux_tree(selected_socket) if selected_socket else []
     return {
         "host": subprocess.run(["hostname"], stdout=subprocess.PIPE, text=True, check=False).stdout.strip(),
@@ -913,14 +924,13 @@ def tmux_action_test():
 
 
 def tmux_action_list_sessions():
-    sockets = discover_sockets()
-    selected_socket = resolve_socket(PAYLOAD.get("socket") or "")
+    sockets, selected_socket = tmux_socket_selection()
     return {
         "backend": "tmux",
         "labels": TMUX_LABELS,
         "sockets": sockets,
         "selectedSocket": selected_socket,
-        "tree": tmux_tree(selected_socket),
+        "tree": tmux_tree(selected_socket) if selected_socket else [],
         "discoveredAt": utc_now(),
     }
 
@@ -1023,6 +1033,13 @@ def tmux_action_scroll_window():
     }
 
 
+def tmux_input(args, target, socket):
+    # The dock's watcher is a read-only client, so this is how `td send` knows that
+    # someone types here. A session option, because pane options need tmux 3.0.
+    mark = ["set-option", "-t", target, "@td_input_until", str(int(time.time()) + 5)]
+    run_tmux([*mark, ";", *args], socket)
+
+
 def tmux_action_send_text():
     window_id = int(PAYLOAD["windowId"])
     socket = resolve_socket(PAYLOAD.get("socket") or "")
@@ -1033,9 +1050,9 @@ def tmux_action_send_text():
         # application asked for bracketed paste, matching kitty's `--bracketed-paste auto`.
         buffer_name = f"krd-{os.getpid()}"
         run_tmux(["load-buffer", "-b", buffer_name, "-"], socket, stdin_text=text)
-        run_tmux(["paste-buffer", "-d", "-p", "-b", buffer_name, "-t", target], socket)
+        tmux_input(["paste-buffer", "-d", "-p", "-b", buffer_name, "-t", target], target, socket)
     if PAYLOAD.get("appendNewline"):
-        run_tmux(["send-keys", "-t", target, "Enter"], socket)
+        tmux_input(["send-keys", "-t", target, "Enter"], target, socket)
     return {"socket": socket, "windowId": window_id, "sentLength": len(text)}
 
 
@@ -1104,7 +1121,7 @@ def tmux_action_send_key():
     socket = resolve_socket(PAYLOAD.get("socket") or "")
     keys = key_sequence()
     target = tmux_pane_target(window_id)
-    send_key_sequence(lambda names: run_tmux(["send-keys", "-t", target, *names], socket), [tmux_key_name(key) for key in keys])
+    send_key_sequence(lambda names: tmux_input(["send-keys", "-t", target, *names], target, socket), [tmux_key_name(key) for key in keys])
     return {"socket": socket, "windowId": window_id, "key": keys[0], "keys": keys, "repeat": len(keys)}
 
 
@@ -1119,15 +1136,20 @@ def tmux_action_focus_window():
 
 def tmux_action_create_panel():
     kind = (PAYLOAD.get("kind") or "window").strip().lower()
-    socket = resolve_socket(PAYLOAD.get("socket") or "")
-
     if kind == "window":
+        # Without a running server this starts one: on the configured socket, or tmux's
+        # default when sockets are discovered; a custom pattern names no socket to use.
+        socket = PAYLOAD.get("socket") or DEFAULT_SOCKET
+        if not socket and (discover_sockets() or PAYLOAD.get("socketPattern")):
+            socket = resolve_socket()
         # Without -c the session would inherit this helper's cwd (the deck's own
         # directory locally, or wherever ssh landed); a fresh session starts at home.
-        pane_id = run_tmux(
-            ["new-session", "-d", "-c", os.path.expanduser("~"), "-P", "-F", "#{pane_id}"], socket
-        ).strip()
+        pane_id, socket = run_tmux(
+            ["new-session", "-d", "-c", os.path.expanduser("~"), "-P", "-F", "#{pane_id} #{socket_path}"], socket
+        ).strip().split(" ", 1)
         return {"socket": socket, "kind": kind, "windowId": tmux_numeric_id(pane_id)}
+
+    socket = resolve_socket(PAYLOAD.get("socket") or "")
 
     source_window_id = optional_positive_int("sourceWindowId")
     if source_window_id is None:

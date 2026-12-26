@@ -42,9 +42,13 @@ function createHelperInvocation(target, action, payload, helperSource) {
   const encodedPayload = Buffer.from(JSON.stringify(commandPayload), "utf8").toString("base64");
 
   if (transport === "local") {
+    // A new session may start the tmux server, which stays in its launcher's cgroup:
+    // under a systemd service, restarting the dock would end it and every session.
+    const ownScope = process.env.SYSTEMD_EXEC_PID === String(process.pid) && process.env.XDG_RUNTIME_DIR
+      && commandPayload.backend === "tmux" && action === "create_panel" && payload.kind === "window";
     return {
-      command: "python3",
-      args: ["-", action, encodedPayload],
+      command: ownScope ? "systemd-run" : "python3",
+      args: [...(ownScope ? ["--user", "--scope", "--quiet", "--", "python3"] : []), "-", action, encodedPayload],
       stdin: helperSource,
       label: "local helper"
     };
@@ -66,9 +70,14 @@ function runInvocation(invocation, options = {}) {
   const timeoutMs = options.timeoutMs || 20000;
   const spawnImpl = options.spawnImpl || spawn;
 
+  // The dock's own settings must not reach the shells of a tmux server the helper starts.
+  const env = Object.fromEntries(Object.entries(process.env)
+    .filter(([name]) => !name.startsWith("KRD_") && !["HOST", "BIND_HOST", "PORT", "NODE_ENV"].includes(name)));
+
   return new Promise((resolve, reject) => {
     const child = spawnImpl(invocation.command, invocation.args, {
       cwd: options.cwd,
+      env,
       windowsHide: true
     });
 

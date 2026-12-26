@@ -9,6 +9,8 @@ async function main() {
     host: HOST,
     port: PORT,
     trustedPort: Number(process.env.KRD_TRUSTED_PORT || 0),
+    localLogin: process.env.KRD_LOCAL_LOGIN === "1",
+    tailscaleNames: (process.env.KRD_TAILSCALE_NAMES || "").toLowerCase().split(",").filter(Boolean),
     authFile: process.env.KRD_AUTH_FILE || path.join(__dirname, "data", "auth.json"),
     previewAccessTtlMs: Number(process.env.KRD_PREVIEW_ACCESS_TTL_MS || 2 * 60 * 60 * 1000)
   });
