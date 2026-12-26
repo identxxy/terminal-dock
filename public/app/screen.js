@@ -465,6 +465,7 @@ function renderViewerMeta() {
   renderUploadQueue();
   syncChatPanel();
   renderQuickKeys();
+  renderComposerHint();
   const windowInfo = state.flatWindows.find((window) => Number(window.id) === Number(state.selectedWindowId));
 
   if (!windowInfo) {

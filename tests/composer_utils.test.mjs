@@ -11,6 +11,7 @@ const {
   shouldSendWithoutEnterOnKeydown,
   getLiveKeyOnKeydown,
   getPassthroughKeyOnKeydown,
+  isSuggestionKey,
   shouldSubmitOnKeydown
 } = composerUtils;
 
@@ -112,4 +113,14 @@ test("arrow keys and Esc pass through to the pane only while the composer is emp
   assert.equal(getPassthroughKeyOnKeydown(key("Escape"), ""), "escape");
   assert.equal(getPassthroughKeyOnKeydown(key("Escape"), "draft"), null);
   assert.equal(getPassthroughKeyOnKeydown(key("Tab"), ""), null);
+});
+
+test("Tab and → take over a suggested prompt only while the composer is empty", () => {
+  const key = (name, overrides = {}) => ({ key: name, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, isComposing: false, ...overrides });
+  assert.equal(isSuggestionKey(key("Tab"), ""), true);
+  assert.equal(isSuggestionKey(key("ArrowRight"), ""), true);
+  assert.equal(isSuggestionKey(key("Tab"), "draft"), false);
+  assert.equal(isSuggestionKey(key("Tab", { shiftKey: true }), ""), false);
+  assert.equal(isSuggestionKey(key("Tab", { isComposing: true }), ""), false);
+  assert.equal(isSuggestionKey(key("Enter"), ""), false);
 });

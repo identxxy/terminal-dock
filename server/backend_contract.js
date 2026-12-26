@@ -150,9 +150,9 @@ const ACTIONS = {
   },
   get_conversation: {
     backends: ["tmux", "mock"],
-    doc: "A page of the conversation of the agent in the pane, read from its session file: the newest items, those `before` an offset, or those from offset `after` on. `start`/`end` are the offsets the page covers, `size` the file's; `reset` says the pane is on another session than `session` and the page is that one's newest. `available` false (with `reason`) when the pane has none. `dialog` says a prompt or picker is open in the terminal; `screen` is then the bottom of the screen, also on request (`screen`). `mode` is the permission mode the screen names, `statusline` the rows below the input box with their colours (SGR).",
+    doc: "A page of the conversation of the agent in the pane, read from its session file: the newest items, those `before` an offset, or those from offset `after` on. `start`/`end` are the offsets the page covers, `size` the file's; `reset` says the pane is on another session than `session` and the page is that one's newest. `available` false (with `reason`) when the pane has none. `dialog` says a prompt or picker is open in the terminal; `screen` is then the bottom of the screen, also on request (`screen`). `mode` is the permission mode the screen names, `statusline` the rows below the input box with their colours (SGR), `suggestion` the next prompt the agent suggests in its empty input box.",
     payload: { ...PANE, session: "string?", before: "int?", after: "int?", limit: "int?", screen: "bool?" },
-    result: { socket: "string", windowId: "int", available: "bool", reason: "string?", session: "string?", reset: "bool?", start: "int?", end: "int?", size: "int?", items: "conversationItem[]", status: "string?", dialog: "bool?", screen: "string?", mode: "string?", statusline: "string?" }
+    result: { socket: "string", windowId: "int", available: "bool", reason: "string?", session: "string?", reset: "bool?", start: "int?", end: "int?", size: "int?", items: "conversationItem[]", status: "string?", dialog: "bool?", screen: "string?", mode: "string?", statusline: "string?", suggestion: "string?" }
   },
   get_conversation_item: {
     backends: ["tmux", "mock"],

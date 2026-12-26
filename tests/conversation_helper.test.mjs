@@ -125,3 +125,14 @@ test("a dialog is recognised on the screen and sent with it", async (t) => {
   assert.equal(await statusOf("❯ /mo", "  /model   Set the model\n  /mobile  Phone app"), "", "suggestions are not a status line");
   assert.deepEqual(await screenOf(" Pick one\n ❯ a\n", {}, "waiting"), [true, " Pick one"], "no known keys, but the hook says so");
 });
+
+test("the suggested next prompt is the dim text of the empty input box", async (t) => {
+  const rule = "─".repeat(40);
+  const suggestionOf = async (box) => (await (await fakeHost(t, [user("x")], { screen: `● done\n${rule}\n${box}\n${rule}\n  Haiku\n`, status: "idle" })).call("get_conversation", {})).suggestion;
+  assert.equal(await suggestionOf("\u001b[39m❯\u00a0\u001b[2m把改动\u001b[0m \u001b[2mcommit\u001b[0m \u001b[2m一下\u001b[0m"), "把改动 commit 一下");
+  assert.equal(await suggestionOf("\u001b[39m❯\u00a0"), "", "nothing suggested");
+  assert.equal(await suggestionOf("\u001b[39m❯\u00a0commit it"), "", "a draft");
+  assert.equal(await suggestionOf("\u001b[39m❯\u00a0run \u001b[2m(hint)\u001b[0m"), "", "a draft with a hint behind it");
+  assert.equal(await suggestionOf("\u001b[38;5;248m❯\u00a0\u001b[2m\u001b[39mPress up to edit queued messages\u001b[0m"), "");
+  assert.equal(await suggestionOf('\u001b[39m❯\u00a0\u001b[2mTry "write a test for <filepath>"\u001b[0m'), "");
+});

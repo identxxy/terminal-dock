@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync, readdirSync, readlinkSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
@@ -349,5 +350,30 @@ test("view.html asks first when another site's link led there", async () => {
     const foreign = await open("cross-site");
     assert.equal(foreign.status, 302);
     assert.equal(foreign.headers.get("location"), "/view.html?target=t&url=file%3A%2F%2F%2Fr&ask=1");
+  });
+});
+
+test("a file is closed when the client breaks off its download", { skip: !existsSync("/proc/self/fd") }, async () => {
+  await withApp(async ({ base, api, dir }) => {
+    const file = path.join(dir, "clip.mp4");
+    await writeFile(file, Buffer.alloc(20_000_000));
+    await api("/api/targets", { method: "POST", body: { target: { id: "t", name: "tmux", backend: "tmux", transport: "local" } } });
+    const openFiles = () => readdirSync("/proc/self/fd").filter((fd) => {
+      try {
+        return readlinkSync(`/proc/self/fd/${fd}`) === file;
+      } catch (error) {
+        return false;
+      }
+    }).length;
+    for (let index = 0; index < 5; index += 1) {
+      const controller = new AbortController();
+      const response = await api(`/api/url-resource?targetId=t&url=${encodeURIComponent(`file://${file}`)}`, { headers: { Range: "bytes=0-" }, signal: controller.signal });
+      assert.equal(response.status, 206);
+      controller.abort();
+    }
+    for (let tries = 0; tries < 50 && openFiles(); tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(openFiles(), 0);
   });
 });

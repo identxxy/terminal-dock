@@ -150,6 +150,12 @@
     return PASSTHROUGH_KEYS[event.key] || null;
   }
 
+  // The keys that take over the suggested prompt, as in Claude Code.
+  function isSuggestionKey(event, text) {
+    return (event.key === "Tab" || event.key === "ArrowRight") && !String(text || "") &&
+      !(event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey);
+  }
+
   const LIVE_KEY_NAMES = {
     Enter: "enter",
     Backspace: "backspace",
@@ -211,6 +217,7 @@
     getSpecialKeyById,
     specialKeysFor,
     getEnterAction,
+    isSuggestionKey,
     shouldSendWithoutEnterOnKeydown,
     shouldSubmitOnKeydown
   };

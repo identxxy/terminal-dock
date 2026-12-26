@@ -107,6 +107,39 @@ function renderQuickKeys() {
   }
 }
 
+// The next prompt Claude Code suggests in its input box, which Chat covers. The
+// empty composer shows it the same way; Tab, → or the button puts it there.
+function composerSuggestion() {
+  return activeExtent() === "chat" && !state.liveKeys ? activeOutput.__chat?.view?.conversation.suggestion || "" : "";
+}
+
+function renderComposerHint() {
+  const suggestion = composerSuggestion();
+  const hint = state.liveKeys ? "Live typing · every keystroke goes to the pane" : suggestion || COMPOSER_PLACEHOLDER;
+  elements.useSuggestionBtn.hidden = !suggestion;
+  if (elements.sendTextInput.placeholder !== hint) {
+    elements.sendTextInput.placeholder = hint;
+    autosizeComposer();
+  }
+}
+
+function useSuggestion() {
+  const input = elements.sendTextInput;
+  input.value = composerSuggestion();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+  autosizeComposer();
+}
+
+// It is spent once something was sent, before the pane's next screen says so.
+function dropSuggestion() {
+  const conversation = activeOutput.__chat?.view?.conversation;
+  if (conversation) {
+    conversation.suggestion = "";
+  }
+  renderComposerHint();
+}
+
 function closeEditorMenu() {
   elements.editorMenuPopover.hidden = true;
   elements.editorMenuBtn.setAttribute("aria-expanded", "false");
@@ -267,6 +300,7 @@ async function sendText(options = {}) {
   autosizeComposer();
   noteScreenActivity();
   if (isPaneStillSelected(pane)) {
+    dropSuggestion();
     await refreshScreen({ scrollToBottom: true });
   }
   return true;
@@ -296,6 +330,7 @@ function queueComposerMessage(options = {}) {
   elements.sendTextInput.value = "";
   autosizeComposer();
   clearImageAttachment();
+  dropSuggestion();
   return true;
 }
 
@@ -391,7 +426,7 @@ function setLiveKeys(enabled) {
   if (activeExtent() === "chat") {
     refreshChat().catch(() => {});
   }
-  elements.sendTextInput.placeholder = state.liveKeys ? "Live typing · every keystroke goes to the pane" : COMPOSER_PLACEHOLDER;
+  renderComposerHint();
   if (state.liveKeys) {
     closeSpecialKeyMenu();
     elements.sendTextInput.focus();
@@ -460,6 +495,8 @@ function drainLiveText() {
 
 function bindComposerEvents() {
   elements.liveKeysToggle.addEventListener("click", () => setLiveKeys(!state.liveKeys));
+
+  elements.useSuggestionBtn.addEventListener("click", useSuggestion);
 
   elements.sendTextInput.addEventListener("compositionend", () => {
     if (state.liveKeys) {
@@ -609,6 +646,12 @@ function bindComposerEvents() {
         event.preventDefault();
         queueLiveInput({ key: liveKey });
       }
+      return;
+    }
+
+    if (composerSuggestion() && COMPOSER_UTILS.isSuggestionKey(event, elements.sendTextInput.value)) {
+      event.preventDefault();
+      useSuggestion();
       return;
     }
 

@@ -1313,10 +1313,31 @@ button {
 }
 
 .composer-field {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: grid;
   flex: 1 1 auto;
+}
+
+/* Beside the suggested prompt, which is the empty composer's placeholder. */
+.suggestion-button {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  transform: translateY(-50%);
+}
+
+.suggestion-button[hidden],
+textarea:not(:placeholder-shown) + .suggestion-button {
+  display: none;
+}
+
+.composer-field:has(.suggestion-button:not([hidden])) textarea:placeholder-shown {
+  padding-right: 56px;
 }
 
 .upload-queue {

@@ -12,14 +12,14 @@
   ];
 
   function createConversation() {
-    return { session: "", start: 0, end: 0, size: 0, items: [], status: "", dialog: false, screen: "", mode: "", statusline: "", loaded: false, tail: false };
+    return { session: "", start: 0, end: 0, size: 0, items: [], status: "", dialog: false, screen: "", mode: "", statusline: "", suggestion: "", loaded: false, tail: false };
   }
 
   // Merges a page. A page of another session, or one that does not touch the
   // loaded range, replaces what is there. `tail` says the newest row is loaded.
   // Returns whether anything changed.
   function mergePage(conversation, page) {
-    const now = { status: page.status || "", dialog: Boolean(page.dialog), screen: page.screen || "", mode: page.mode || "",
+    const now = { status: page.status || "", dialog: Boolean(page.dialog), screen: page.screen || "", mode: page.mode || "", suggestion: page.suggestion || "",
       // A dialog covers it; it is back, unchanged, afterwards.
       statusline: page.statusline || conversation.statusline || "" };
     const statusChanged = Object.entries(now).some(([name, value]) => conversation[name] !== value);

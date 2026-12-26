@@ -1496,10 +1496,25 @@ def page_after(handle, start, size, limit):
 TERMINAL_ESCAPE = re.compile(r"\x1b\[[0-9;:]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
 
+# Dim text in the empty input box that is a hint of Claude Code's, not a prompt to send.
+CONVERSATION_BOX_HINT = re.compile(r'Try "|Press up to edit |Message @|Type /\w')
+
+
+def suggested_prompt(row):
+    """The next prompt Claude Code suggests: the text of the input box's row when all of it is dim.
+    It never wraps; a narrow pane gets it cut, with an ellipsis."""
+    text = row.partition("❯")[2]
+    typed = re.sub(r"\x1b\[2m(?:\x1b\[39m)?[^\x1b]*", "", text)
+    if TERMINAL_ESCAPE.sub("", typed).strip():
+        return ""
+    text = TERMINAL_ESCAPE.sub("", text).strip()
+    return "" if CONVERSATION_BOX_HINT.match(text) else text
+
+
 def conversation_screen(window_id, socket, waiting):
     """What only the screen has: `dialog` (a prompt, question or picker is open: it takes the input
-    box's place and ends with its keys), `screen` (its bottom), `mode` (permissions) and `statusline`
-    (the rows below the input box, with their colours)."""
+    box's place and ends with its keys), `screen` (its bottom), `mode` (permissions), `statusline`
+    (the rows below the input box, with their colours) and `suggestion` (the next prompt it offers)."""
     colored = run_tmux(["capture-pane", "-e", "-p", "-t", tmux_pane_target(window_id)], socket).split("\n")
     rows = [TERMINAL_ESCAPE.sub("", line).rstrip() for line in colored]
     while rows and not rows[-1]:
@@ -1511,6 +1526,7 @@ def conversation_screen(window_id, socket, waiting):
     rules = [index for index, row in enumerate(rows) if row.startswith("─" * 8)]
     box = len(rules) > 1 and rows[rules[-2] + 1].startswith("❯")
     statusline = ""
+    suggestion = suggested_prompt(colored[rules[-2] + 1]) if box and not keys else ""
     # Suggestions for a command or a file being typed take the status line's place.
     if box and not keys and not re.match(r"❯\s[/@?]", rows[rules[-2] + 1]):
         below = [index for index in range(rules[-1] + 1, len(rows)) if rows[index]]
@@ -1522,7 +1538,7 @@ def conversation_screen(window_id, socket, waiting):
     rows = rows[above + 1:]
     while rows and (not rows[0] or rows[0].startswith("─" * 8)):
         rows.pop(0)
-    return {"dialog": keys or (waiting and not box), "screen": "\n".join(rows), "mode": mode, "statusline": statusline}
+    return {"dialog": keys or (waiting and not box), "screen": "\n".join(rows), "mode": mode, "statusline": statusline, "suggestion": suggestion}
 
 
 def tmux_action_get_conversation():
@@ -1862,6 +1878,7 @@ def mock_action_get_conversation():
         "socket": mock_socket(), "windowId": mock_window_id(), "available": True, "session": "mock", "reset": False,
         "start": 0, "end": 400, "size": 400, "items": items, "status": "idle", "dialog": False, "screen": "", "mode": "plan",
         "statusline": "  \x1b[36mmock-model\x1b[0m │ ctx 10%\n  ⏸ plan mode on (shift+tab to cycle)",
+        "suggestion": "Run them again",
     }
 
 

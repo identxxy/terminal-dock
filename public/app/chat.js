@@ -369,6 +369,7 @@ class ChatPanel {
     }
     if (this.active) {
       renderQuickKeys();
+      renderComposerHint();
     }
     const html = parts.join("");
     if (this.foot.__html !== html) {

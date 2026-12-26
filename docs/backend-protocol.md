@@ -301,7 +301,7 @@ Result:
 
 ### `get_conversation`
 
-A page of the conversation of the agent in the pane, read from its session file: the newest items, those `before` an offset, or those from offset `after` on. `start`/`end` are the offsets the page covers, `size` the file's; `reset` says the pane is on another session than `session` and the page is that one's newest. `available` false (with `reason`) when the pane has none. `dialog` says a prompt or picker is open in the terminal; `screen` is then the bottom of the screen, also on request (`screen`). `mode` is the permission mode the screen names, `statusline` the rows below the input box with their colours (SGR). Backends: tmux, mock.
+A page of the conversation of the agent in the pane, read from its session file: the newest items, those `before` an offset, or those from offset `after` on. `start`/`end` are the offsets the page covers, `size` the file's; `reset` says the pane is on another session than `session` and the page is that one's newest. `available` false (with `reason`) when the pane has none. `dialog` says a prompt or picker is open in the terminal; `screen` is then the bottom of the screen, also on request (`screen`). `mode` is the permission mode the screen names, `statusline` the rows below the input box with their colours (SGR), `suggestion` the next prompt the agent suggests in its empty input box. Backends: tmux, mock.
 
 Payload:
 
@@ -334,6 +334,7 @@ Result:
 | `screen` | string | optional |
 | `mode` | string | optional |
 | `statusline` | string | optional |
+| `suggestion` | string | optional |
 
 ### `get_conversation_item`
 

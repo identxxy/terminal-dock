@@ -44,6 +44,8 @@ function sendStream(response, statusCode, stream, contentType, headers = {}) {
     ...headers
   });
   stream.on("error", (error) => response.destroy(error));
+  // pipe() leaves the file open when the client goes away first, as video players do.
+  response.on("close", () => stream.destroy());
   stream.pipe(response);
 }
 

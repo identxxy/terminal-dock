@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4.1
+
+- Chat: the next prompt Claude Code suggests in its input box shows in the empty composer. `Tab`, `→` or the button beside it puts it there to edit and send. `→` no longer accepts it inside the terminal, where Chat covers it.
+- Browser: a file whose download the client breaks off, as video players do on every seek, is closed. Each left an open file in the server until it restarted.
+
 ## v1.4.0
 
 - Chat view: a tmux pane running Claude Code opens as its conversation instead of its terminal: prompts, replies as formatted Markdown, and each run of tool calls folded into one line that opens to the calls and their input and output. It is read from Claude Code's session file on the target host (found through td-hook), so it does not depend on the pane's width or scrollback, and Chat never resizes the pane. A permission prompt, question or picker open in the terminal is shown below the conversation with keys to answer it, and so is the input box while live keys are on. History lists the prompts of the whole session and jumps to any of them. `Transcript` or `Screen` returns that one pane to its terminal; panes without a session keep the terminal view. A folded run of calls also names its latest one. Claude Code's status line stays at the bottom, in its colours.

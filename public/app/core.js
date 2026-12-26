@@ -421,6 +421,7 @@ const elements = {
   composerToolbar: document.querySelector(".composer-toolbar"),
   sendForm: document.querySelector("#sendForm"),
   sendTextInput: document.querySelector("#sendTextInput"),
+  useSuggestionBtn: document.querySelector("#useSuggestionBtn"),
   composerStack: document.querySelector("#composerStack"),
   attachImageBtn: document.querySelector("#attachImageBtn"),
   imageInput: document.querySelector("#imageInput"),
