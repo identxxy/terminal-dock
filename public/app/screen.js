@@ -21,7 +21,7 @@ function getScreenOutputScrollBoundary() {
   };
 }
 
-function shouldForwardScrollDeltaToKitty(deltaY) {
+function shouldForwardScrollDelta(deltaY) {
   if (!deltaY) {
     return false;
   }
@@ -34,8 +34,8 @@ function shouldForwardScrollDeltaToKitty(deltaY) {
   return deltaY < 0 ? boundary.atTop : boundary.atBottom;
 }
 
-function shouldForwardWheelToKitty(event) {
-  return shouldForwardScrollDeltaToKitty(event.deltaY || 0);
+function shouldForwardWheel(event) {
+  return shouldForwardScrollDelta(event.deltaY || 0);
 }
 
 function renderScreenData(data, options = {}) {
@@ -192,7 +192,7 @@ function updateLatestOutputButton() {
   }
 }
 
-// Return to the live end: Screen mode scrolls the kitty viewport back to its end;
+// Return to the live end: Screen mode scrolls the viewport back to its end;
 // All mode resumes tailing the browser-side scrollback.
 async function jumpToLatestOutput() {
   if (!state.selectedTargetId || !hasSelectedWindow()) {
@@ -359,7 +359,7 @@ function scheduleExternalFit() {
 
 function planSelectedPaneFit(mode) {
   const pane = state.flatWindows.find((window) => Number(window.id) === Number(state.selectedWindowId));
-  const cells = pane && backendFeature("paneResize") ? measureScreenCells() : null;
+  const cells = pane ? measureScreenCells() : null;
   if (!cells) {
     return null;
   }
@@ -393,12 +393,6 @@ function noteWindowSize(windowId, columns, rows) {
 
 async function fitPaneToScreen(options = {}) {
   if (!state.selectedTargetId || !hasSelectedWindow()) {
-    return null;
-  }
-  if (!backendFeature("paneResize")) {
-    if (options.force) {
-      setStatus(`Pane resize is not available for ${state.sessionBackend} targets.`, "warning");
-    }
     return null;
   }
   if (options.force && activeExtent() === "chat") {
@@ -513,7 +507,7 @@ function queueRemoteScrollFromWheel(event) {
     return;
   }
 
-  if (!shouldForwardWheelToKitty(event)) {
+  if (!shouldForwardWheel(event)) {
     return;
   }
 
@@ -542,7 +536,7 @@ function handleScreenTouchMove(event) {
   const deltaY = screenTouchScroll.lastY - nextY;
   screenTouchScroll.lastY = nextY;
 
-  if (!shouldForwardScrollDeltaToKitty(deltaY)) {
+  if (!shouldForwardScrollDelta(deltaY)) {
     // Native panning is off in Screen mode (touch-action), so scroll the
     // wrapped viewport text locally until an edge is reached.
     event.currentTarget.scrollTop += deltaY;
@@ -730,8 +724,8 @@ function bindScreenEvents() {
 
   elements.zoomPaneBtn.addEventListener("click", async () => {
     closeEditorMenu();
-    if (!state.selectedTargetId || !hasSelectedWindow() || !backendFeature("zoom")) {
-      setStatus(`Pane zoom is not available for ${state.sessionBackend} targets.`, "warning");
+    if (!state.selectedTargetId || !hasSelectedWindow()) {
+      setStatus("Select a pane first.", "warning");
       return;
     }
     try {

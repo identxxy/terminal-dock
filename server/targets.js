@@ -12,7 +12,6 @@ const DEFAULT_TARGET = {
   transport: "local",
   backend: "tmux"
 };
-const KITTY_SOCKET_PATTERN = "/tmp/kitty.sock-*";
 
 function createId() {
   return `target-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -33,10 +32,9 @@ function normalizeTarget(input, fallbackId) {
     // Local targets only: the account whose terminals these are, "" for the dock's own.
     user: transport === "local" ? normalizeLocalUser(input.user) : "",
     sshTarget: String(input.sshTarget || "").trim(),
-    kittyBinary: String(input.kittyBinary || "kitty").trim(),
     tmuxBinary: String(input.tmuxBinary || "tmux").trim(),
-    // An empty tmux pattern means the helper derives $TMUX_TMPDIR/tmux-UID/* on the target.
-    socketPattern: String(input.socketPattern || (backend === "tmux" ? "" : KITTY_SOCKET_PATTERN)).trim(),
+    // An empty pattern means the helper derives $TMUX_TMPDIR/tmux-UID/* on the target.
+    socketPattern: String(input.socketPattern || "").trim(),
     defaultSocket: String(input.defaultSocket || "").trim(),
     notes: String(input.notes || "").trim(),
     createdAt: input.createdAt || undefined,
@@ -52,6 +50,11 @@ function normalizeTarget(input, fallbackId) {
   }
 
   return target;
+}
+
+// kitty was a backend before v1.5.0; its targets in older files are left out.
+function parseTargets(store) {
+  return (store.targets || []).filter((target) => target.backend !== "kitty").map((target) => normalizeTarget(target, target.id));
 }
 
 // What the dock shows, in data/targets.json: the accounts of its machine that let it in
@@ -73,7 +76,7 @@ function createTargetStore(filePath) {
     }
 
     const store = JSON.parse(await fsp.readFile(filePath, "utf8"));
-    const targets = (store.targets || []).map((target) => normalizeTarget(target, target.id));
+    const targets = parseTargets(store);
 
     if (!targets.some((target) => target.transport === "local" && !target.user)) {
       const localTarget = { ...DEFAULT_TARGET, createdAt: nowIso(), updatedAt: nowIso() };
@@ -87,10 +90,9 @@ function createTargetStore(filePath) {
   async function read() {
     await ensure();
     const store = JSON.parse(await fsp.readFile(filePath, "utf8"));
-    return {
-      ...store,
-      targets: (store.targets || []).map((target) => normalizeTarget(target, target.id))
-    };
+    const targets = parseTargets(store);
+    const selected = targets.some((target) => target.id === store.lastSelectedTargetId) ? store.lastSelectedTargetId : targets[0].id;
+    return { ...store, targets, lastSelectedTargetId: selected };
   }
 
   async function write(store) {
@@ -142,8 +144,7 @@ function createTargetStore(filePath) {
       throw new Error("The dock always shows the account it runs as.");
     }
     if (removed.length) {
-      const selected = targets.some((target) => target.id === store.lastSelectedTargetId) ? store.lastSelectedTargetId : targets[0].id;
-      await write({ ...store, targets, lastSelectedTargetId: selected });
+      await write({ ...store, targets });
     }
     return removed;
   }

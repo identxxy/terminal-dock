@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This project is Terminal Dock, a local web app that drives GUI `kitty` sessions (visible on the host's display) or headless `tmux` servers from a browser, on the same machine or over SSH.
+This project is Terminal Dock, a local web app that drives the tmux servers of a machine from a browser: one dock per machine, for all its users who register.
 
 ## Project root
 
@@ -26,7 +26,7 @@ http://localhost:3040
 
 One Node process, no build step, no runtime dependencies. Three layers:
 
-1. **Python helper** `server/remote_helper.py`: the only code that touches a terminal. It is one file because the server streams it to the target over `python3 -` (locally or through `ssh`), one process per action, JSON in/out. `PAYLOAD["backend"]` picks an action table from `BACKENDS` at the bottom of the file; `SHARED_ACTIONS` (URL fetches) work on any host. Every backend answers the same action names (`list_sessions`, `get_screen`, `scroll_window`, `send_text`, `send_key`, `create_panel`, `close_panel`, ...) with the same result shapes; tmux additionally has `describe_window`, `resize_window`, `toggle_zoom`. The session tree always has kitty's shape (OS window > tab > window); tmux maps session > window > pane onto it and `labels` rename the levels in the UI.
+1. **Python helper** `server/remote_helper.py`: the only code that touches a terminal. It is one file because the server streams it to the target over `python3 -` (locally or through `ssh`), one process per action, JSON in/out. `PAYLOAD["backend"]` picks an action table from `BACKENDS` at the bottom of the file; `SHARED_ACTIONS` (URL fetches) work on any host. Every backend answers the same action names (`list_sessions`, `get_screen`, `scroll_window`, `send_text`, `send_key`, `create_panel`, `close_panel`, ...) with the same result shapes; tmux additionally has `describe_window`, `resize_window`, `toggle_zoom`. The session tree has three levels, named `osWindow` > `tab` > `window` in the protocol and session > window > pane in tmux and the UI (`labels`).
 2. **Node server** (`server.js` is a 30-line entry; everything is under `server/`):
    - `server/app.js`: `createApp(options)` builds the context (stores, auth, `runHelper`, caches) and the HTTP server. Tests pass `dataDir` and a stub `runHelper` to run the real API without Python.
    - `server/routes/index.js`: the route table. A route is `{ method, path | match(url), auth, handler(ctx, req, res, url) }`; `auth` is `none`, `session` (device cookie), `resource` (cookie or a signed preview token) or `token` (that token only). Add an endpoint by adding a route to the matching file: `system`, `auth`, `targets`, `stores` (reports, layouts), `browser` (preview proxy), `panes` (everything that runs a helper action; `paneAction()` is the one-liner form).
@@ -38,7 +38,7 @@ One Node process, no build step, no runtime dependencies. Three layers:
 
 Extension points, in the order they are likely to be needed:
 
-- **New terminal backend**: the contract is `server/backend_contract.js` (rendered as `docs/backend-protocol.md`); `mock` in `remote_helper.py` is the reference implementation and `tests/backend_contract.test.mjs` runs every action against it. A backend is a new action table in `remote_helper.py` registered in `BACKENDS`, plus `normalizeBackend()` in `server/helper_runner.js`, the backend `<option>` in `index.html` and `BACKEND_DEFAULTS` in `app/core.js` (labels, socket placeholders). Live updates (`/api/events`) are tmux-only; other backends poll. Run the contract test against the new table before anything else.
+- **New terminal backend**: the contract is `server/backend_contract.js` (rendered as `docs/backend-protocol.md`); `mock` in `remote_helper.py` is the reference implementation and `tests/backend_contract.test.mjs` runs every action against it. A backend is a new action table in `remote_helper.py` registered in `BACKENDS`, plus `normalizeBackend()` in `server/helper_runner.js`; its `list_sessions` brings the `labels` the UI uses. Live updates (`/api/events`) are tmux-only; other backends poll. Run the contract test against the new table before anything else.
 - **New API endpoint**: one route object in `server/routes/*.js`; the context gives it `targetStore`, `runHelper`, the stores and caches. Cover it in `tests/api.test.mjs` with the stub helper.
 - **New sidebar view or page section**: markup in `index.html`, a `show<View>Btn` in the activity bar, the view name in `SIDEBAR_VIEW_SET`/`MOBILE_SCREEN_SET`, rendering in a new `app/<view>.js` with its own `bind<View>Events()` called from `attachEvents()` in `app/main.js`, and a `<script>` tag after `core.js`.
 - **Terminal text rendering**: `modules/ansi-utils.js` (SGR to spans) and `modules/terminal-lines.js` (one block per line, incremental redraw); `renderTerminalText()` in `app/screen.js` is the hook between them and the output element.
@@ -58,7 +58,7 @@ Conventions that matter:
 1. Start the local server from this directory.
 2. A new dock shows the tmux of the account it runs as; the machine's other users add themselves with `td register` (`server/routes/users.js`).
 3. Local targets call the Python helper directly; SSH targets stream the helper to the target host.
-   Each target also has a `backend` (`kitty` or `tmux`). tmux pane ids start at `%0`, so ids must be checked with `hasSelectedWindow()` / `!== null`, never for truthiness.
+   Each target also has a `backend` (`tmux`, or `mock` for tests). tmux pane ids start at `%0`, so ids must be checked with `hasSelectedWindow()` / `!== null`, never for truthiness.
 4. `Enter` in the composer:
    - sends text if the textbox has content
    - sends `Enter` if the textbox is empty

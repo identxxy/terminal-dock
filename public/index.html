@@ -10,7 +10,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="stylesheet" href="/styles.css?v=1.5.0" />
+    <link rel="stylesheet" href="/styles.css?v=1.5.0-3" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -197,7 +197,7 @@
               <div class="saved-targets" id="savedTargets"></div>
 
               <form id="targetForm" class="target-form" hidden>
-                <section class="settings-section kitty-section">
+                <section class="settings-section">
                   <div class="section-row-head">
                     <span id="targetFormTitle">Settings</span>
                     <button class="ghost-button head-text-button danger-text" id="removeTargetBtn" type="button">Remove</button>
@@ -211,28 +211,16 @@
                     <input id="targetSsh" name="sshTarget" placeholder="ssh-host" />
                   </label>
                   <label>
-                    <span>Terminal</span>
-                    <select id="targetBackend" name="backend" required>
-                      <option value="tmux">tmux</option>
-                      <option value="kitty">kitty (GUI terminal)</option>
-                      <option value="mock">mock (no terminal, canned data)</option>
-                    </select>
-                  </label>
-                  <label id="targetKittyBinaryField">
-                    <span>kitty binary</span>
-                    <input id="targetKittyBinary" name="kittyBinary" placeholder="kitty" />
-                  </label>
-                  <label id="targetTmuxBinaryField" hidden>
                     <span>tmux binary</span>
                     <input id="targetTmuxBinary" name="tmuxBinary" placeholder="tmux" />
                   </label>
                   <label>
                     <span>Socket pattern</span>
-                    <input id="targetSocketPattern" name="socketPattern" placeholder="/tmp/kitty.sock-*" />
+                    <input id="targetSocketPattern" name="socketPattern" placeholder="auto: $TMUX_TMPDIR/tmux-UID/*" />
                   </label>
                   <label>
                     <span>Default socket (optional)</span>
-                    <input id="targetDefaultSocket" name="defaultSocket" placeholder="/tmp/kitty.sock-11305" />
+                    <input id="targetDefaultSocket" name="defaultSocket" placeholder="/tmp/tmux-1000/default" />
                   </label>
                   <label>
                     <span>Notes (optional)</span>
@@ -255,7 +243,6 @@
                   <button class="ghost-button head-text-button" id="copyRegisterBtn" type="button">Copy</button>
                 </div>
                 <p>It asks first, then this dock can use that user's tmux. <code>~/.local/bin/td unregister</code> takes it back.</p>
-                <button class="ghost-button" id="addKittyBtn" type="button" hidden></button>
               </details>
 
               <details class="connect-more" id="otherHostsSection" hidden>
@@ -527,26 +514,26 @@
     <script src="/modules/markdown.js?v=1.4.0"></script>
     <script src="/modules/conversation.js?v=1.4.1"></script>
     <!-- app/*.js share one global scope; main.js runs init(). Order matters only for core.js first and main.js last. -->
-    <script src="/app/core.js?v=1.5.0-2"></script>
+    <script src="/app/core.js?v=1.5.0-3"></script>
     <script src="/app/debug.js?v=1.1.1"></script>
-    <script src="/app/preferences.js?v=1.4.0-3"></script>
+    <script src="/app/preferences.js?v=1.5.0-3"></script>
     <script src="/app/mobile.js?v=1.5.0"></script>
     <script src="/app/shell.js?v=1.5.0"></script>
     <script src="/app/browser.js?v=1.5.0"></script>
-    <script src="/app/screen.js?v=1.4.1"></script>
+    <script src="/app/screen.js?v=1.5.0-3"></script>
     <script src="/app/composer.js?v=1.4.1"></script>
     <script src="/app/upload-queue.js?v=1.1.0"></script>
-    <script src="/app/targets.js?v=1.5.0-2"></script>
-    <script src="/app/sessions.js?v=1.5.0"></script>
+    <script src="/app/targets.js?v=1.5.0-3"></script>
+    <script src="/app/sessions.js?v=1.5.0-3"></script>
     <script src="/app/session-drag.js?v=1.4.0"></script>
     <script src="/app/history.js?v=1.4.0"></script>
-    <script src="/app/chat.js?v=1.4.1"></script>
+    <script src="/app/chat.js?v=1.5.0-3"></script>
     <script src="/app/host-stats.js?v=1.5.0"></script>
     <script src="/app/views.js?v=1.5.0"></script>
     <script src="/app/layouts.js?v=1.5.0"></script>
-    <script src="/app/live.js?v=1.4.0"></script>
+    <script src="/app/live.js?v=1.5.0-3"></script>
     <script src="/app/harbor.js?v=1.3.3"></script>
-    <script src="/app/projects.js?v=1.4.0-2"></script>
+    <script src="/app/projects.js?v=1.5.0-3"></script>
     <script src="/app/main.js?v=1.5.0"></script>
   </body>
 </html>

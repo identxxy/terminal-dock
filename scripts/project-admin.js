@@ -19,9 +19,11 @@ function usage() {
   node scripts/project-admin.js delete NAME
 
 Records which agent sessions belong to a project and what each one does, for
-the dock's Projects view and for the agents to find each other. HOST:TARGET is
+the dock's Sessions list and for the agents to find each other. HOST:TARGET is
 a td target (td ls): a pane id (%12), SESSION[:WINDOW[.PANE]] or /TITLE; HOST
-is the alias as seen from this machine (local for this one). The roadmap is the
+is local, or USER@local for a user registered with this dock: a project lists the
+sessions of the dock's own machine, and those of another one are recorded there. In
+--roots any host may appear. The roadmap is the
 manager's status page (html-report roadmap), e.g.
 local:file:///Users/vox/reports/NAME-roadmap/index.html; the dock links it and
 shows how many decisions it lists as pending.
@@ -93,7 +95,7 @@ async function show(name, flags) {
 
 async function add(name, target, flags) {
   if (!target || !target.includes(":")) {
-    throw new Error("add needs HOST:TARGET, e.g. local:%12 or vox-ht:train.");
+    throw new Error("add needs HOST:TARGET, e.g. local:%12 or local:train.");
   }
   const host = target.slice(0, target.indexOf(":"));
   const screen = td(["cat", target, "--json"]);

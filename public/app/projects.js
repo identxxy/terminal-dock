@@ -198,18 +198,18 @@ function openPaneMenu(control) {
   const project = projectsList.find((item) => item.id === control.closest("[data-project-id]")?.dataset.projectId);
   const elsewhere = control.closest(".member-elsewhere");
   const joined = new Set(paneId === "" ? [] : projectsForPane(paneId).map((item) => item.id));
-  // Only tmux panes can be members (the record is keyed by td host and pane id).
-  const canJoin = paneId !== "" && getSelectedTarget()?.backend === "tmux";
+  // A project lists the sessions of this machine; another one has its own dock.
+  const canJoin = paneId !== "" && getSelectedTarget()?.transport !== "ssh";
   openSessionMenu(control, `
     ${canJoin ? `<p>Add to project</p>
     ${projectsList.map((item) => `<button type="button" role="menuitem" data-pick-project="${escapeAttribute(item.id)}" ${joined.has(item.id) ? "disabled" : ""}>${escapeHtml(item.name)}${joined.has(item.id) ? " ✓" : ""}</button>`).join("")}
     <button type="button" role="menuitem" data-pick-project="">New project…</button>
     <hr>` : ""}
     ${project ? `<button type="button" role="menuitem" data-pick-remove>Remove from ${escapeHtml(project.name)}</button>` : ""}
-    ${paneId === "" ? "" : `<button class="danger" type="button" role="menuitem" data-pick-kill>${escapeHtml(backendFeature("closeVerb"))} this pane…</button>`}
+    ${paneId === "" ? "" : `<button class="danger" type="button" role="menuitem" data-pick-kill>Kill this pane…</button>`}
   `, async (picked) => {
     if ("pickKill" in picked) {
-      control.parentElement.querySelector("[data-close-kind]").click();
+      control.parentElement.querySelector("[data-close-pane]").click();
     } else if ("pickRemove" in picked) {
       const member = project.members.find((item) => elsewhere
         ? item.host === elsewhere.dataset.host && item.pane === elsewhere.dataset.pane

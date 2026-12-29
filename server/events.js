@@ -76,7 +76,7 @@ async function handleEventStream(context, request, response, requestUrl) {
     try {
       const target = await targetStore.resolve({ targetId: sub.targetId });
       if (normalizeBackend(target.backend) !== "tmux") {
-        unsupported.push({ key: sub.key, reason: "kitty targets poll" });
+        unsupported.push({ key: sub.key, reason: `${target.backend} targets poll` });
         continue;
       }
       const description = await runHelper(target, "describe_window", { socket: sub.socket, windowId: sub.windowId }, 15000);

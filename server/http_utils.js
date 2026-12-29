@@ -88,7 +88,7 @@ async function parseRequestBody(request, options = {}) {
   }
 }
 
-// tmux ids start at 0 (%0, @0, $0); kitty ids start at 1.
+// tmux ids start at 0 (%0, @0, $0).
 function parsePositiveInteger(value, name) {
   const number = Number(value);
   if (!Number.isInteger(number) || number < 0) {

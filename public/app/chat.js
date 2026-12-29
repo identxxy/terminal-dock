@@ -38,11 +38,6 @@ function chatPossible(actor) {
   if (!actor.targetId || actor.windowId === null) {
     return false;
   }
-  const target = state.targets.find((item) => item.id === actor.targetId);
-  // Right after a reload the target list may not be here yet; the server knows.
-  if (target && !backendFeature("chat", target.backend)) {
-    return false;
-  }
   const pane = actor.targetId === state.selectedTargetId ? state.flatWindows.find((item) => Number(item.id) === Number(actor.windowId)) : null;
   return !pane || CHAT_COMMAND.test(getWindowProcessLabel(pane));
 }

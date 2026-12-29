@@ -1,23 +1,16 @@
 # Terminal Dock
 
-A local web app that drives terminals from a browser: an iPad, a phone or another desk, over Tailscale or any other private network. It has two backends per target, both local or over SSH:
-
-- `kitty`: the terminal is a GUI kitty window, so everything the browser does is also visible on that machine's physical display.
-- `tmux`: a headless tmux server, with nothing on any display. This is the backend for GPU servers and other machines without a GUI.
+A local web app that drives the tmux sessions of a machine from a browser: an iPad, a phone or another desk, over Tailscale or any other private network. Each machine runs one dock, for all its users who register with it.
 
 Current release: `v1.5.0`. Repository: <https://github.com/identxxy/terminal-dock> (the old `kitty-remote-deck` URL redirects). Browser-storage keys, `KRD_*` environment variables and the `krd_` token prefix keep their pre-1.0 names so existing settings and device tokens carry over.
 
 ## What It Does
 
-- Saves connection targets locally.
-- Defaults to direct local `kitty @` control when the server and GUI kitty run on the same machine.
-- Keeps SSH targets for controlling kitty sessions on another host.
-- Supports a `tmux` backend per target for servers without a display: sessions, windows, and panes are listed from `tmux list-panes -a`, screens come from `capture-pane -e`, and input goes through `paste-buffer -p` and `send-keys`.
-- Discovers kitty sockets such as `/tmp/kitty.sock-*`, or live tmux server sockets under `$TMUX_TMPDIR/tmux-UID/`.
-- Lists OS windows, tabs, and panes from `kitty @ ls`.
+- Lists the users of the machine that let the dock in, with their sessions and how many of their agents work or wait.
+- Discovers a user's live tmux servers under `$TMUX_TMPDIR/tmux-UID/`. Sessions, windows, and panes are listed from `tmux list-panes -a`, screens come from `capture-pane -e`, and input goes through `paste-buffer -p` and `send-keys`.
 - Shows a pane as `Transcript` (its text plus scrollback, scrolled in the browser) or `Screen` (the live window as the terminal shows it, every tmux pane in place), preserving ANSI colors. Full-screen apps always use Screen.
 - Shows a Claude Code pane as `Chat`: the conversation from its session file, with formatted replies and folded tool calls, at any pane width and beyond the terminal's scrollback.
-- In Screen mode, swipes and the wheel scroll the pane itself: kitty through remote control, tmux through a server-side history offset that never enters copy mode.
+- In Screen mode, swipes and the wheel scroll the pane itself, through a server-side history offset that never enters copy mode.
 - Turns `http://`, `https://`, `file://`, and terminal OSC 8 hyperlinks in output into preview links.
 - Opens an embedded right-side Browser with back/forward navigation, history, an address bar and optional pinning. Pages load through the selected target by path-shaped proxy URLs, so relative references, `fetch()`/XHR calls, ES module imports and elements created at runtime all work; private hosts go through the target, public CDNs load directly, and a directory path shows a file listing. The right sidebar's Browser tab lists opened pages (`Reports`, stored on the server, pinnable) and takes a path or URL. The download button in the drawer head saves the current page as the target serves it, without the proxy rewriting. See `docs/url-preview-proxy.md`.
 - Opens a page in a browser tab of its own: `↗` in the Browser head, or Ctrl/Cmd or middle click on any page link (Shift for a window). The tab's address (`/view.html?target=…&url=…`) can be reloaded and bookmarked.
@@ -31,12 +24,11 @@ Current release: `v1.5.0`. Repository: <https://github.com/identxxy/terminal-doc
 
 ## Requirements
 
-- Machine running `server.js`: Node.js 18 or newer, Python 3, and GUI kitty with remote control sockets enabled for Local targets.
+- Machine running `server.js`: Node.js 18 or newer, Python 3 and tmux 3.x. No display is needed.
 - Client device: a modern browser.
-- SSH targets: a local `ssh` command that can reach the target host, plus Python 3 and GUI kitty on that host.
-- tmux targets: tmux 3.x on the target host instead of kitty. No display is needed.
+- Other users of the machine: an ssh server on it (see [Letting A User In](#letting-a-user-in)).
 
-No npm dependencies are required for the current app. No Python packages are required either: the helper uses only the Python standard library. In Local mode it is run directly; in SSH mode it is streamed over SSH.
+No npm dependencies are required for the current app. No Python packages are required either: the helper uses only the Python standard library. For the account the dock runs as it is run directly; for others it is streamed over SSH.
 
 On Windows, install Node.js if Windows is running `server.js`; otherwise a browser is enough. For SSH targets, use the built-in OpenSSH client or Git for Windows OpenSSH. SSH aliases are usually configured in `%USERPROFILE%\.ssh\config`.
 
@@ -104,24 +96,19 @@ On macOS, start tmux from the user's desktop (Terminal, or a LaunchAgent) rather
 
 ### Settings
 
-`Edit` beside a user has the tmux binary, the socket pattern, a default socket and notes. They are kept in `data/targets.json`, which is ignored by Git. `Terminal` there switches between tmux, `kitty` and `mock`; a user's kitty windows can also be listed beside the tmux with the button under `Add a user`. kitty is expected at:
+`Edit` beside a user has the tmux binary, the socket pattern, a default socket and notes. They are kept in `data/targets.json`, which is ignored by Git.
 
-```text
-kitty binary: kitty
-socket pattern: /tmp/kitty.sock-*
-```
-
-`mock` needs no terminal: it answers every action with canned data and exists to exercise the UI and the backend contract (`docs/backend-protocol.md`, generated from `server/backend_contract.js`).
+A target with `"backend": "mock"` in that file needs no terminal: it answers every action with canned data and exists to exercise the UI and the backend contract (`docs/backend-protocol.md`, generated from `server/backend_contract.js`).
 
 A dock can also hold hosts reached over SSH (`transport: "ssh"` in `data/targets.json`); the same helper is then streamed to that host. Connect folds them away under the users.
 
-### tmux Targets
+### tmux
 
-tmux is what the dock shows of a user by default. Leave `Socket pattern` empty to discover live servers under `$TMUX_TMPDIR/tmux-UID/*` (stale socket files left by exited servers are skipped), or set it to a glob such as `/tmp/tmux-1000/*`. The Socket selector then switches between tmux servers (`tmux -L name` creates a separate socket per name).
+Leave `Socket pattern` empty to discover live servers under `$TMUX_TMPDIR/tmux-UID/*` (stale socket files left by exited servers are skipped), or set it to a glob such as `/tmp/tmux-1000/*`. The Socket selector then switches between tmux servers (`tmux -L name` creates a separate socket per name).
 
 The Sessions view groups tmux panes by project (see `scripts/project-admin.js`), and lists the panes of none under `Other sessions`. A project's heading folds it and shows how many of its agents are working (`2/7`), the roadmap `▤` with the number of decisions waiting for you, and `⋯`: open all members as split views beside the roadmap, add the focused pane, delete the project. Each pane is a two-line card: the agent's state as a dot (blue and pulsing: working, orange: waiting for an answer, green: idle, faint: no agent), title and `#id`, then its role in the project and the working directory. The process is named unless it is Claude Code, and the tooltip has everything. `⋯` on a card adds the pane to a project, removes it, or kills it; on the desktop it and `×` appear on hover. A member that runs on another target opens there; one that is gone says so. The session and window levels are not drawn, although the status bar still names them for the selected pane. The view offers `New Session` (a detached session started in the target user's home directory) for tmux targets; windows and splits are arranged from the terminal as usual, although the create API still supports `tab` and `split` kinds for tmux.
 
-Differences from kitty targets:
+How it behaves:
 
 - Pane width follows tmux, not the browser: a pane is as wide as its attached client, or 80×24 when it never had one. The deck resizes detached panes to the cells that fit the view whenever the view changes: pane selection, window or sidebar resize, bottom panel drag, and `A-`/`A+` font steps (`Auto-fit detached panes` in the `⋯` menu, on by default). When a capture shows that the window was resized elsewhere (another deck client, an earlier layout of this page), the view fits it again at most once per local interaction, so two decks on one pane do not fight and the device being used wins. `Fit pane to screen` also resizes a pane whose session has a terminal attached; that pins the window's `window-size` to `manual`, so the attached terminal then sees a fixed canvas until you reset it with `tmux set -w window-size latest`. Screen mode draws the whole tmux window the way an attached terminal shows it: every pane in place, one cell of border between them, and only the zoomed pane when the window is zoomed. Click a pane in the view to make it the input target; `Zoom pane (prefix-z)` in the `⋯` menu toggles zoom. Transcript still shows the selected pane's full scrollback.
 - Layouts: the third activity-bar view lists named layouts saved on the server in `data/layouts.json` (`GET/POST /api/layouts`, `POST /api/layouts/delete`), so the same list is available from every device. A layout stores the view tree, per view the target, socket and pane, and the Browser when it is pinned (URL and target; width stays a device preference). The list starts with `Scratch`, the unsaved layout of this device, kept in the browser only. `Save layout` in the Sessions head (on phones the Layouts view's field) saves the current layout under a new name and switches to it; a copy stays behind as Scratch. A named layout is live: splits, pane changes and pinning or navigating the Browser are written back automatically, so there is nothing to overwrite. Rows switch, duplicate or delete; the active row is highlighted. The Sessions tab never changes the layout, it only picks panes for the active view of whatever layout is on screen. On start-up and on `↻` the page adopts the server's copy of the active layout, so an edit from another device wins. An autosave names the `updatedAt` it last saw; if another device has written the layout since, the server answers 409 with its copy and the page adopts that instead of overwriting it. Phones never pin the Browser, so a phone keeps a layout's Browser as it was.
@@ -130,13 +117,13 @@ Differences from kitty targets:
 - View splits (browser-side, after deepseek-harness ui-layout): `Split right` / `Split down` in the `⋯` menu or the view header split the screen area into a tree of views. Each view shows one pane from any saved target; the highlighted view is the one the composer, Keys, scrolling and fitting act on, and clicking another view (or a tmux pane inside it) moves that focus there. Drag the divider to resize (20–80%), `×` closes a view, the last view stays open. The tree and the active view persist in this browser only; tmux never sees these splits. Phones show only the active view.
 - Terminal counterpart: `scripts/td` is a small CLI (Python 3, no dependencies) that lists the same tmux sessions from a real terminal and attaches to them with `ssh -t HOST tmux new-session -A`. `td` opens a picker (Enter attach, `n` new, `x` kill, `r` refresh, `q` quit), `td ls` prints the table, `td HOST[:SESSION]` and `td new HOST [NAME]` attach directly, `--tab` opens the attach in a new kitty tab, `--socket NAME` targets another tmux server. Hosts come from `~/.config/td/hosts` (one `alias [display name]` per line, `local` for this machine), and the account that runs a dock also sees its registered users as `USER@local`; attaching from inside tmux switches the client instead of nesting. Install with a symlink into a directory on your PATH. `td img [HOST[:SESSION]]` uploads the local clipboard image (xclip, wl-paste, or pngpaste/osascript) to `~/Pictures/remote-deck/YYYYMMDD/` on the host, the same place the deck uploads to, and pastes the Markdown link into the session's active pane; with no argument it targets the session the focused kitty window is attached to, so it can be bound to a kitty key (`map ctrl+shift+u launch --type=background td img`). Errors surface through `kitten notify` when there is no terminal to print to.
 - Agent access: `td ls [HOST...] --json` prints every session with its panes (id, window, command, cwd, title, size, alternate screen), and `td cat HOST:TARGET` prints a pane's text without escapes (`TARGET` is a pane id such as `%12`, `SESSION[:WINDOW[.PANE]]`, or `/TEXT` for the one pane whose title contains TEXT; `--lines N` adds up to N lines of history, `--all` the whole history, `--json` adds pane, size, cursor and alternate-screen metadata). Both are read-only and go over SSH like the rest of `td`, so they need no device token. `td send HOST:TARGET TEXT|- [--enter]` is the one way to write: it bracket-pastes the text prefixed with `[td from HOST:PANE]`, writes only to panes whose foreground process group leader is Claude Code or Codex (text pasted into a shell would run), presses Enter only after the pasted text shows on screen (a dialog swallows the paste and would take Enter as its highlighted choice), refuses (exit 3) sessions with a terminal attached or typed into through a dock in the last 5 seconds (`--force` overrides; a dock that only shows the session does not count), the caller's own pane, panes in copy mode and text with control characters, and appends every send to `~/.local/state/terminal-dock/audit.jsonl` on the target host; `--raw` drops the prefix. `skills/terminal-dock/SKILL.md` teaches Claude Code and Codex to use them; install it by copying it to `~/.agents/skills/terminal-dock` and symlinking that into `~/.claude/skills/`.
-- Session management: the sidebar's `×` controls kill a tmux session, window, or pane (kitty: tab or window) after a confirmation. `Ctrl+D ×2` in the Keys menu sends both presses in one round trip, which is how Claude Code exits.
+- Session management: `×` on a card kills its pane after a confirmation. `Ctrl+D ×2` in the Keys menu sends both presses in one round trip, which is how Claude Code exits.
 - Claude Code's fullscreen renderer draws on the alternate screen, which has no tmux scrollback. For such panes (marked `alt-screen` in the explorer) the deck shows the live viewport only and turns scroll gestures into `PgUp`/`PgDn` for the app, with `Latest output ↓` sending `Ctrl+End`. To browse the transcript in the deck's Transcript view instead, start Claude Code with `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` or run `/tui default` inside it.
 
 - Screen-mode scrolling does not put the pane into copy mode, so attached terminals are unaffected. The deck keeps a scroll offset per pane and captures the matching slice of history; the offset resets when the server restarts.
 - `capture-pane -e` preserves colors and attributes but not OSC 8 hyperlinks; plain `http://`, `https://`, and `file://` URLs in the text are still clickable.
 - Composer text is loaded into a tmux buffer and pasted with bracketed paste when the program asked for it, then `Enter` is sent as a separate key.
-- Keys are translated from kitty names to tmux names (`ctrl+c` to `C-c`, `shift+tab` to `BTab`, `alt+up` to `M-Up`).
+- Keys are translated from the names the page sends to tmux names (`ctrl+c` to `C-c`, `shift+tab` to `BTab`, `alt+up` to `M-Up`).
 
 ## Harbor
 
@@ -166,11 +153,10 @@ Harbor lends one of your Claude Code panes to someone else's agent for a limited
 - `Chat | Transcript | Screen` in the editor toolbar is the pane's view: the agent's conversation, the pane's text with its scrollback, or the live window (icons only where the toolbar is narrow). `Chat` is there only for a pane that can have one, and full-screen apps have no Transcript. The `⋯` menu holds the tmux pane-size tools. Updates are always live or polled; the status bar shows which.
 - A tmux pane that runs Claude Code opens in `Chat`: the conversation from its session file (`~/.claude/projects/**.jsonl` on the target host) covers its terminal. `Transcript` or `Screen` in the editor toolbar returns that pane to its terminal until `Chat` is pressed again or the page is reloaded. The pane's file comes from the state `scripts/td-hook` writes, so the hooks must be installed on the target, and a new session or one after `/clear` moves to Chat with its next prompt. The composer and keys go to the terminal as always. Claude Code's status line (your `statusLine` command, in its colours, with the running shells and agents) stays at the bottom of the conversation. The next prompt it suggests shows in the empty composer; `Tab`, `→` or the `Tab` button puts it there to edit and send (a pane too narrow for it has it cut short with `…`). Dialogs exist only on the terminal's screen, so a permission prompt, a question or a picker such as `/model` is recognised there (the key hints on its last lines) and shown under the conversation with arrow, `Enter` and `Esc` buttons; live keys show the terminal's input box the same way. Replies appear block by block when Claude Code writes them, not word by word. The file is parsed on the host, a page of about 120 items at a time; older pages load on scrolling up. The format is Claude Code's own and undocumented: rows it does not recognise are left out, and the terminal stays the reference.
 - tmux targets update live: the page keeps one `/api/events` stream for every view it shows, the server watches each pane's session through a tmux control-mode client (`tmux -C attach`, which tmux excludes from window sizing and the deck excludes from `attached`), and a `screen` event triggers the normal `/api/screen` fetch within about 100 ms of output. Polling then only runs every 15 s as a safety net and the status bar reads `Updates: live`; kitty targets and streams that cannot attach fall back to adaptive polling (0.7 s active, 1.5 s warm, 4 s idle). Bursts are coalesced: one fetch in flight, at most one queued, and at least 0.6 s between `Transcript` refreshes. Traffic stays small because a refresh with `since` returns `unchanged` when nothing moved, a line delta (`drop`/`keep`/`tail` relative to the text the page already has) when the tail changed, and the full gzipped text only when the page has nothing to build on. Rendering is incremental too: one block per line, and only changed lines are replaced. The last 8 panes shown stay cached in the page (the explorer marks them `cached`), so switching between sessions repaints instantly from the cache and only revalidates with the server. Each split view keeps its own output element for its whole life; activating a view changes only which one receives input, so views never move or re-render on activation.
-- `Screen` mode shows the current kitty viewport with ANSI colors. Mouse wheel scrolls the browser's local text view first; only extra scrolling at the top or bottom edge sends `kitty @ scroll-window` to the selected pane and refreshes the screen text.
-- `All` mode fetches `get-text --extent all`; mouse wheel scrolls the browser's local scrollback view.
+- `Screen` mode shows the current viewport with ANSI colors. Mouse wheel scrolls the browser's local text view first; only extra scrolling at the top or bottom edge scrolls the pane itself and refreshes the screen text.
+- `All` mode fetches the pane with its scrollback; mouse wheel scrolls the browser's local scrollback view.
 - When `All` mode is scrolled away from the bottom, automatic full-text refresh pauses to avoid jumping and repeated scrollback transfers. Use `Refresh All` to return to the live tail.
 - Terminal URLs are clickable; clicking one opens the right-side Browser as a new root page, so unrelated pane/topic links do not share one Browser Back stack.
-- The Sessions view can create Kitty surfaces through scoped controls: `New Window` creates a new top-level Kitty OS window, `New Tab` appears inside each OS window card, and `New Split` appears inside each tab card.
 - The Browser address bar accepts `https://`, `http://`, `file://`, bare hostnames such as `example.com`, hostnames with ports such as `localhost:8080`, and absolute target-side paths such as `/tmp/report.html`.
 - When the Browser is not pinned, clicking or focusing elsewhere in the workbench hides it. Pinning keeps it open as a real right-side column that compresses the editor and composer instead of overlaying them.
 - On mobile-width screens, the UI becomes a chat-style flow: Connect screen, full-screen Session list, then a full-screen pane conversation with a back button.
@@ -186,7 +172,7 @@ Harbor lends one of your Claude Code panes to someone else's agent for a limited
 
 - Activity Bar: switch between Connect target management and KT session selection.
 - Primary Sidebar: shows the active Connect or KT Session view.
-- Editor: shows the selected kitty pane and takes the largest area.
+- Editor: shows the selected pane and takes the largest area.
 - Secondary Browser Drawer: slides in from the right for proxied URL browsing and can be hidden.
 - Bottom Panel: tool row (image, Keys) above a chat-style composer that grows with its text; the round send button sits inside the field.
 - Status Bar: current connection health, target, socket, pane, and auto-refresh state.
@@ -217,7 +203,7 @@ See [docs/url-preview-proxy.md](docs/url-preview-proxy.md) for the proxy flow, s
 - `KRD_TAILSCALE_NAMES` (off by default), a comma-separated list of the machine's MagicDNS names, does the same for tailnet peers of a dock bound to its tailnet address (`BIND_HOST=100.x.y.z`; run it as a second process beside the loopback one). Everyone your tailnet lets reach that port controls the terminals.
 - All three check which account opened a connection that comes from the dock's own machine (`netstat` and `ps` on macOS, `/proc/net/tcp` on Linux; elsewhere such a connection needs a token): the dock's own account passes, and on `KRD_TRUSTED_PORT` also root, as which `tailscaled` runs.
 - A tunnel to either address still needs a token: the request must name the dock by one of these names and carry no proxy header (`CF-*`, `X-Forwarded-*`), so do not make a proxy rewrite `Host` and drop those headers. Only requests from the dock's own pages get these logins, told by `Sec-Fetch-Site` or, where browsers leave it out (plain HTTP to a name), by `Referer`; `curl` needs a token.
-- Treat every authenticated browser session as equivalent to local keyboard control of the selected kitty pane.
+- Treat every authenticated browser session as equivalent to local keyboard control of the terminals of every user the dock lists.
 - Public documentation uses generic hostnames and paths. Put machine-specific details in ignored local data or private deployment notes.
 
 ## Verification
@@ -233,15 +219,7 @@ curl http://localhost:3040/api/health
 
 `npm test` includes `tests/api.test.mjs`, which starts the real HTTP server on a temporary data directory with the Python helper replaced by a stub.
 
-The same Python helper serves both backends; the `backend` field of the target selects the kitty or tmux action set.
-
-Run the browser layout smoke test with Chrome or Chromium installed:
-
-```bash
-npm run smoke:chrome
-```
-
-Set `CHROME_BIN=/path/to/chrome` if Chrome is not in a common Linux path. Session/control endpoints require device-token login; use the browser UI for authenticated manual checks.
+The `backend` field of a target selects the action set of the Python helper: `tmux`, or `mock`.
 
 The UI smoke signs in with a real device token and exercises the layout lock, the Browser drawer drag and handle, Layouts (save, autosave, 409 on a stale write, delete) and the phone navigation stack on a desktop and a phone viewport. Point it at a deck whose `data/` may be written to (it saves and deletes a layout and records the fixture page in Reports), with a throwaway tmux session on the target:
 

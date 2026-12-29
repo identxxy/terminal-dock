@@ -15,11 +15,10 @@ async function withStore(run) {
   }
 }
 
-test("normalizeTarget infers ssh transport from sshTarget and clears the tmux socket pattern", () => {
+test("normalizeTarget infers ssh transport from sshTarget", () => {
   const target = normalizeTarget({ name: "gpu", sshTarget: "gpu-box", backend: "tmux" });
   assert.equal(target.transport, "ssh");
   assert.equal(target.socketPattern, "");
-  assert.equal(normalizeTarget({ name: "k" }).socketPattern, "/tmp/kitty.sock-*");
   assert.throws(() => normalizeTarget({ sshTarget: "x" }), /name is required/);
   assert.throws(() => normalizeTarget({ name: "x", transport: "ssh" }), /SSH target is required/);
 });
@@ -78,5 +77,18 @@ test("a local target can belong to another account on the machine", async () => 
   await withStore(async (store) => {
     await store.write({ targets: [other] });
     assert.deepEqual((await store.read()).targets.map((target) => target.id), ["local", "o"]);
+  });
+});
+
+test("kitty targets of older versions are left out", async () => {
+  await withStore(async (store) => {
+    const kitty = { id: "local", name: "Local Kitty", transport: "local", backend: "kitty" };
+    await store.write({ lastSelectedTargetId: "local", targets: [kitty] });
+    const fresh = await store.read();
+    assert.deepEqual(fresh.targets.map((target) => [target.id, target.backend]), [["local", "tmux"]]);
+
+    await store.write({ lastSelectedTargetId: "local", targets: [kitty, { id: "t", name: "tmux", transport: "local", backend: "tmux" }] });
+    const kept = await store.read();
+    assert.deepEqual([kept.targets.map((target) => target.id), kept.lastSelectedTargetId], [["t"], "t"]);
   });
 });

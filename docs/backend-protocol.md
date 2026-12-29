@@ -14,7 +14,6 @@ Every payload carries the target fields below in addition to the action's own fi
 | field | type | |
 | --- | --- | --- |
 | `backend` | string | required |
-| `kittyBinary` | string | optional |
 | `tmuxBinary` | string | optional |
 | `socketPattern` | string | optional |
 | `defaultSocket` | string | optional |
@@ -143,7 +142,7 @@ Result:
 
 ### `send_key`
 
-Press `keys` as a chord (kitty key names: enter, escape, ctrl+c, ...), or `key` `repeat` times. Backends: every backend.
+Press `keys` as a chord (names like enter, escape, ctrl+c, shift+tab), or `key` `repeat` times. Backends: every backend.
 
 Payload:
 
@@ -446,7 +445,7 @@ UI names for the three tree levels and the create buttons.
 
 ### Shape: osWindow
 
-Top level of the tree (kitty OS window, tmux session).
+Top level of the tree (tmux session).
 
 | field | type | |
 | --- | --- | --- |
@@ -457,7 +456,7 @@ Top level of the tree (kitty OS window, tmux session).
 
 ### Shape: tab
 
-Middle level (kitty tab, tmux window).
+Middle level (tmux window).
 
 | field | type | |
 | --- | --- | --- |

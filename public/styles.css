@@ -872,17 +872,12 @@ button {
   min-width: 0;
 }
 
-.sidebar-head-actions,
-.session-head-actions {
+.sidebar-head-actions {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
   min-width: 0;
-}
-
-.session-head-actions {
-  flex-wrap: wrap;
 }
 
 .session-create-button {
@@ -2344,16 +2339,9 @@ textarea::-webkit-scrollbar-thumb:hover {
   gap: 8px;
 }
 
-.os-window-block,
-.tab-block,
 .os-window-create-block {
-  border: 1px solid var(--line);
+  border: 1px dashed var(--line);
   border-radius: var(--radius);
-  background: rgba(127, 127, 127, 0.04);
-}
-
-.os-window-create-block {
-  border-style: dashed;
   background:
     linear-gradient(180deg, rgba(127, 127, 127, 0.055), rgba(127, 127, 127, 0.025));
 }
@@ -2379,25 +2367,6 @@ textarea::-webkit-scrollbar-thumb:hover {
   font-size: 0.74rem;
 }
 
-.os-window-head,
-.tab-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 9px;
-  border-bottom: 1px solid var(--line);
-}
-
-.os-window-head h3,
-.tab-head h4 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 0.86rem;
-  font-weight: 650;
-}
-
-.os-window-head small,
-.tab-head small,
 .pane-item p,
 .pane-item small,
 .empty-note {
@@ -2873,9 +2842,7 @@ textarea::-webkit-scrollbar-thumb:hover {
     justify-content: center;
   }
 
-  .settings-section,
-  .os-window-block,
-  .tab-block {
+  .settings-section {
     border-radius: 8px;
   }
 

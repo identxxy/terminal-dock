@@ -20,9 +20,9 @@ test("local invocation runs the helper directly without ssh", () => {
   const invocation = createHelperInvocation(
     {
       transport: "local",
-      kittyBinary: "/usr/bin/kitty",
-      socketPattern: "/tmp/kitty.sock-*",
-      defaultSocket: "/tmp/kitty.sock-1"
+      tmuxBinary: "/usr/bin/tmux",
+      socketPattern: "/tmp/tmux-1000/*",
+      defaultSocket: "/tmp/tmux-1000/default"
     },
     "test",
     { socket: "" },
@@ -41,12 +41,12 @@ test("ssh invocation keeps the existing ssh helper path", () => {
     {
       transport: "ssh",
       sshTarget: "example-host",
-      kittyBinary: "kitty",
-      socketPattern: "/tmp/kitty.sock-*",
+      tmuxBinary: "tmux",
+      socketPattern: "",
       defaultSocket: ""
     },
     "list_sessions",
-    { socket: "/tmp/kitty.sock-1" },
+    { socket: "/tmp/tmux-1000/default" },
     "helper source"
   );
 
@@ -56,9 +56,8 @@ test("ssh invocation keeps the existing ssh helper path", () => {
   assert.equal(invocation.stdin, "helper source");
 });
 
-test("backend defaults to kitty and accepts tmux", () => {
-  assert.equal(runner.normalizeBackend(), "kitty");
-  assert.equal(runner.normalizeBackend("kitty"), "kitty");
+test("backend defaults to tmux", () => {
+  assert.equal(runner.normalizeBackend(), "tmux");
   assert.equal(runner.normalizeBackend("tmux"), "tmux");
   assert.throws(() => runner.normalizeBackend("screen"), /Unsupported target backend/);
 });
@@ -102,7 +101,7 @@ test("helper output split inside a multibyte character decodes intact", async ()
     return child;
   };
   const data = await runner.runHelperAction(
-    { transport: "local", kittyBinary: "kitty", socketPattern: "/tmp/kitty.sock-*", defaultSocket: "" },
+    { transport: "local", tmuxBinary: "tmux", socketPattern: "", defaultSocket: "" },
     "get_screen",
     { socket: "" },
     { spawnImpl, helperSource: "helper source" }

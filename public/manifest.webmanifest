@@ -1,7 +1,7 @@
 {
   "name": "Terminal Dock",
   "short_name": "Terminal Dock",
-  "description": "Browser remote control for kitty and tmux terminals.",
+  "description": "Browser remote control for tmux terminals.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a1020",

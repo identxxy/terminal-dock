@@ -49,19 +49,7 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def discover_kitty_binary():
-    preferred = PAYLOAD.get("kittyBinary") or "kitty"
-    if os.path.isabs(preferred) and os.path.exists(preferred):
-        return preferred
-    if shutil.which(preferred):
-        return shutil.which(preferred)
-    if preferred != "kitty" and shutil.which("kitty"):
-        return shutil.which("kitty")
-    raise RuntimeError(f"kitty binary not found: {preferred}")
-
-
-KITTY_BINARY_CACHE = None
-BACKEND = (PAYLOAD.get("backend") or "kitty").strip().lower()
+BACKEND = (PAYLOAD.get("backend") or "tmux").strip().lower()
 DEFAULT_SOCKET = PAYLOAD.get("defaultSocket") or ""
 
 
@@ -70,17 +58,7 @@ def default_tmux_socket_pattern():
     return os.path.join(tmpdir, f"tmux-{os.getuid()}", "*")
 
 
-if BACKEND == "tmux":
-    SOCKET_PATTERN = PAYLOAD.get("socketPattern") or default_tmux_socket_pattern()
-else:
-    SOCKET_PATTERN = PAYLOAD.get("socketPattern") or "/tmp/kitty.sock-*"
-
-
-def get_kitty_binary():
-    global KITTY_BINARY_CACHE
-    if not KITTY_BINARY_CACHE:
-        KITTY_BINARY_CACHE = discover_kitty_binary()
-    return KITTY_BINARY_CACHE
+SOCKET_PATTERN = PAYLOAD.get("socketPattern") or default_tmux_socket_pattern()
 
 
 def socket_is_live(path):
@@ -99,13 +77,8 @@ def socket_is_live(path):
 
 
 def discover_sockets():
-    sockets = [path for path in glob.glob(SOCKET_PATTERN) if os.path.exists(path)]
-    if BACKEND == "tmux":
-        # A tmux server that exited uncleanly leaves its socket file behind.
-        sockets = [path for path in sockets if socket_is_live(path)]
-    else:
-        # /tmp also holds the kitty sockets of this machine's other users.
-        sockets = [path for path in sockets if os.stat(path).st_uid == os.getuid()]
+    # A tmux server that exited uncleanly leaves its socket file behind.
+    sockets = [path for path in glob.glob(SOCKET_PATTERN) if socket_is_live(path)]
     sockets.sort(key=lambda item: os.path.getmtime(item), reverse=True)
     return sockets
 
@@ -118,23 +91,7 @@ def resolve_socket(explicit_socket=None):
     sockets = discover_sockets()
     if sockets:
         return sockets[0]
-    raise RuntimeError(f"No {BACKEND} sockets found for pattern {SOCKET_PATTERN}")
-
-
-def run_kitty(args, socket=None, stdin_text=None):
-    command = [get_kitty_binary(), "@", "--to", f"unix:{socket}", *args]
-    completed = subprocess.run(
-        command,
-        input=stdin_text,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        timeout=20,
-        check=False,
-    )
-    if completed.returncode != 0:
-        raise RuntimeError(completed.stderr.strip() or completed.stdout.strip() or "kitty command failed")
-    return completed.stdout
+    raise RuntimeError(f"No tmux sockets found for pattern {SOCKET_PATTERN}")
 
 
 def count_windows(tree):
@@ -143,23 +100,6 @@ def count_windows(tree):
         for tab in os_window.get("tabs", []):
             total += len(tab.get("windows", []))
     return total
-
-
-def action_test():
-    sockets = discover_sockets()
-    selected_socket = resolve_socket(PAYLOAD.get("socket") or "") if sockets else ""
-    tree = json.loads(run_kitty(["ls"], socket=selected_socket)) if selected_socket else []
-    return {
-        "host": subprocess.run(["hostname"], stdout=subprocess.PIPE, text=True, check=False).stdout.strip(),
-        "user": os.environ.get("USER") or os.environ.get("LOGNAME") or "",
-        "kittyBinary": get_kitty_binary(),
-        "socketPattern": SOCKET_PATTERN,
-        "sockets": sockets,
-        "selectedSocket": selected_socket,
-        "sessionCount": len(tree),
-        "windowCount": count_windows(tree),
-        "checkedAt": utc_now(),
-    }
 
 
 def content_type_charset(content_type):
@@ -452,76 +392,6 @@ def action_fetch_url_resource():
     raise RuntimeError("Only file://, http://, and https:// URLs are supported.")
 
 
-def action_list_sessions():
-    sockets = discover_sockets()
-    selected_socket = resolve_socket(PAYLOAD.get("socket") or "")
-    tree = json.loads(run_kitty(["ls"], socket=selected_socket))
-    return {
-        "backend": "kitty",
-        "sockets": sockets,
-        "selectedSocket": selected_socket,
-        "tree": tree,
-        "discoveredAt": utc_now(),
-    }
-
-
-def action_get_screen():
-    window_id = int(PAYLOAD["windowId"])
-    socket = resolve_socket(PAYLOAD.get("socket") or "")
-    text, text_format = get_window_text(window_id, socket, PAYLOAD.get("extent") or "screen")
-    return {"socket": socket, "windowId": window_id, "text": text, "format": text_format}
-
-
-def get_window_text(window_id, socket, extent):
-    args = [
-        "get-text",
-        "--match",
-        f"id:{window_id}",
-        "--extent",
-        extent,
-        "--ansi",
-    ]
-
-    try:
-        return run_kitty(args, socket=socket), "ansi"
-    except RuntimeError as error:
-        if "--ansi" not in str(error) and "ansi" not in str(error).lower():
-            raise
-
-    return run_kitty(args[:-1], socket=socket), "plain"
-
-
-def action_scroll_window():
-    window_id = int(PAYLOAD["windowId"])
-    socket = resolve_socket(PAYLOAD.get("socket") or "")
-    lines = int(PAYLOAD.get("lines") or 0)
-    amount = min(abs(lines), 120)
-
-    if PAYLOAD.get("toEnd"):
-        run_kitty(["scroll-window", "--match", f"id:{window_id}", "end"], socket=socket)
-    elif amount:
-        suffix = "-" if lines < 0 else ""
-        run_kitty(["scroll-window", "--match", f"id:{window_id}", f"{amount}{suffix}"], socket=socket)
-
-    text, text_format = get_window_text(window_id, socket, "screen")
-    return {"socket": socket, "windowId": window_id, "lines": lines, "text": text, "format": text_format}
-
-
-def action_send_text():
-    window_id = int(PAYLOAD["windowId"])
-    socket = resolve_socket(PAYLOAD.get("socket") or "")
-    text = PAYLOAD.get("text") or ""
-    match = ["--match", f"id:{window_id}"]
-    # --stdin sends the text verbatim; as an argument kitty would interpret
-    # backslash escapes. Bracketed paste keeps embedded newlines from submitting
-    # early in programs that support it, so the final Enter is a separate key.
-    if text:
-        run_kitty(["send-text", *match, "--stdin", "--bracketed-paste", "auto"], socket=socket, stdin_text=text)
-    if PAYLOAD.get("appendNewline"):
-        run_kitty(["send-key", *match, "enter"], socket=socket)
-    return {"socket": socket, "windowId": window_id, "sentLength": len(text)}
-
-
 def key_repeat_count():
     # Chords like Ctrl-D twice must arrive in one call; separate requests are too slow.
     return max(1, min(int(PAYLOAD.get("repeat") or 1), 5))
@@ -547,63 +417,6 @@ def send_key_sequence(send, names):
         send(names)
 
 
-def kitty_key_text(name):
-    # kitty's send-key drops Shift on printable keys in the legacy keyboard
-    # mode (shift+a arrives as "a"), so printable characters go as text.
-    if name == "space":
-        return " "
-    if len(name) == 1:
-        return name
-    parts = name.lower().split("+")
-    if len(parts) == 2 and parts[0] == "shift" and len(parts[1]) == 1 and parts[1].isalpha():
-        return parts[1].upper()
-    return None
-
-
-def kitty_send_keys(window_id, socket, names):
-    match = ["--match", f"id:{window_id}"]
-    runs = []
-    for name in names:
-        text = kitty_key_text(name)
-        if runs and runs[-1][0] == (text is not None):
-            runs[-1][1].append(text if text is not None else name)
-        else:
-            runs.append((text is not None, [text if text is not None else name]))
-    for is_text, items in runs:
-        if is_text:
-            run_kitty(["send-text", *match, "--stdin", "--bracketed-paste", "disable"], socket=socket, stdin_text="".join(items))
-        else:
-            run_kitty(["send-key", *match, *items], socket=socket)
-
-
-def action_send_key():
-    window_id = int(PAYLOAD["windowId"])
-    socket = resolve_socket(PAYLOAD.get("socket") or "")
-    keys = key_sequence()
-    send_key_sequence(lambda names: kitty_send_keys(window_id, socket, names), keys)
-    return {"socket": socket, "windowId": window_id, "key": keys[0], "keys": keys, "repeat": len(keys)}
-
-
-def action_focus_window():
-    window_id = int(PAYLOAD["windowId"])
-    socket = resolve_socket(PAYLOAD.get("socket") or "")
-    run_kitty(["focus-window", "--match", f"id:{window_id}"], socket=socket)
-    return {"socket": socket, "windowId": window_id}
-
-
-def action_close_panel():
-    kind = (PAYLOAD.get("kind") or "pane").strip().lower()
-    socket = resolve_socket(PAYLOAD.get("socket") or "")
-    ident = int(PAYLOAD["id"])
-    if kind == "pane":
-        run_kitty(["close-window", "--match", f"id:{ident}"], socket=socket)
-    elif kind == "tab":
-        run_kitty(["close-tab", "--match", f"id:{ident}"], socket=socket)
-    else:
-        raise RuntimeError(f"Unsupported close kind for kitty: {kind}")
-    return {"socket": socket, "kind": kind, "id": ident}
-
-
 def optional_positive_int(name):
     value = PAYLOAD.get(name)
     if value in (None, ""):
@@ -614,83 +427,11 @@ def optional_positive_int(name):
     return number
 
 
-def run_launch(args, socket):
-    raw_window_id = run_kitty(args, socket=socket).strip()
-    try:
-        window_id = int(raw_window_id)
-    except ValueError as error:
-        raise RuntimeError(f"kitty launch returned an invalid window id: {raw_window_id or '<empty>'}") from error
-    run_kitty(["focus-window", "--match", f"id:{window_id}"], socket=socket)
-    return window_id
-
-
-def action_create_panel():
-    kind = (PAYLOAD.get("kind") or "window").strip().lower()
-    socket = resolve_socket(PAYLOAD.get("socket") or "")
-
-    if kind == "window":
-        # A new OS window starts at home rather than in kitty's own cwd.
-        window_id = run_launch(["launch", "--type", "os-window", "--cwd", os.path.expanduser("~")], socket)
-        return {"socket": socket, "kind": kind, "windowId": window_id}
-
-    source_window_id = optional_positive_int("sourceWindowId")
-    if source_window_id is None:
-        raise RuntimeError("sourceWindowId is required.")
-
-    source_match = f"id:{source_window_id}"
-    common_args = [
-        "--source-window",
-        source_match,
-        "--cwd",
-        "current",
-        "--next-to",
-        source_match,
-    ]
-
-    if kind == "tab":
-        window_id = run_launch(["launch", "--type", "tab", *common_args], socket)
-        return {
-            "socket": socket,
-            "kind": kind,
-            "sourceWindowId": source_window_id,
-            "windowId": window_id,
-        }
-
-    if kind == "split":
-        tab_id = optional_positive_int("tabId")
-        if tab_id is None:
-            raise RuntimeError("tabId is required.")
-
-        tab_match = f"id:{tab_id}"
-        run_kitty(["goto-layout", "--match", tab_match, "splits"], socket=socket)
-        window_id = run_launch(
-            [
-                "launch",
-                "--type",
-                "window",
-                "--match",
-                tab_match,
-                "--location",
-                "split",
-                *common_args,
-            ],
-            socket,
-        )
-        return {
-            "socket": socket,
-            "kind": kind,
-            "tabId": tab_id,
-            "sourceWindowId": source_window_id,
-            "windowId": window_id,
-        }
-
-    raise RuntimeError("kind must be one of: window, tab, split.")
-
 # ---------------------------------------------------------------------------
 # tmux backend
 #
-# The frontend consumes kitty's `ls` tree shape, so tmux is mapped onto it:
-#   session -> OS window, window -> tab, pane -> window.
+# The session tree has three levels, named osWindow, tab and window in the protocol:
+#   session -> osWindow, window -> tab, pane -> window.
 # Ids are the numeric part of $N / @N / %N, which tmux never reuses within one
 # server, and %0 is a legal pane id.
 # ---------------------------------------------------------------------------
@@ -1062,7 +803,7 @@ def tmux_action_send_text():
     target = tmux_pane_target(window_id)
     if text:
         # load-buffer keeps the text verbatim; paste-buffer -p brackets it when the
-        # application asked for bracketed paste, matching kitty's `--bracketed-paste auto`.
+        # application asked for bracketed paste, as a terminal's own paste would.
         buffer_name = f"krd-{os.getpid()}"
         run_tmux(["load-buffer", "-b", buffer_name, "-"], socket, stdin_text=text)
         tmux_input(["paste-buffer", "-d", "-p", "-b", buffer_name, "-t", target], target, socket)
@@ -1095,7 +836,7 @@ TMUX_KEY_NAMES = {
 
 
 def tmux_key_name(key):
-    # Translate kitty-style key names (ctrl+c, shift+left, alt+up) to tmux names.
+    # Translate key names (ctrl+c, shift+left, alt+up) to tmux names.
     # A printable character keeps its case ("A" is typed as A); "+" is itself.
     raw = str(key or "enter").strip()
     parts = [part for part in raw.split("+") if part]
@@ -1686,7 +1427,7 @@ TMUX_ACTIONS = {
 # The reference implementation of the backend contract (server/backend_contract.js):
 # no terminal, deterministic answers derived from the payload. It is what
 # tests/backend_contract.test.mjs runs, and a target with backend "mock" lets the
-# UI be driven without kitty or tmux. Each action is a fresh process, so the
+# UI be driven without tmux. Each action is a fresh process, so the
 # mock has no state beyond what the payload carries.
 # ---------------------------------------------------------------------------
 
@@ -2008,20 +1749,7 @@ SHARED_ACTIONS = {
     "host_stats": action_host_stats,
 }
 
-KITTY_ACTIONS = {
-    "test": action_test,
-    "list_sessions": action_list_sessions,
-    "get_screen": action_get_screen,
-    "scroll_window": action_scroll_window,
-    "send_text": action_send_text,
-    "send_key": action_send_key,
-    "focus_window": action_focus_window,
-    "create_panel": action_create_panel,
-    "close_panel": action_close_panel,
-}
-
 BACKENDS = {
-    "kitty": KITTY_ACTIONS,
     "tmux": TMUX_ACTIONS,
     "mock": MOCK_ACTIONS,
 }

@@ -12,20 +12,6 @@ function isOwnTarget(target) {
   return target.transport === "local" && !target.user;
 }
 
-function syncTargetBackendFormState(options = {}) {
-  const backend = normalizeBackend(elements.targetBackend.value);
-  const defaults = getBackendDefaults(backend);
-  const others = Object.values(BACKEND_DEFAULTS).filter((item) => item !== defaults);
-  elements.targetKittyBinaryField.hidden = backend !== "kitty";
-  elements.targetTmuxBinaryField.hidden = backend !== "tmux";
-  elements.targetSocketPattern.placeholder = defaults.socketPlaceholder;
-  elements.targetDefaultSocket.placeholder = defaults.defaultSocketPlaceholder;
-  // Switching backends swaps an untouched socket pattern for the other default.
-  if (options.swapSocketPattern && others.some((item) => elements.targetSocketPattern.value.trim() === item.socketPattern)) {
-    elements.targetSocketPattern.value = defaults.socketPattern;
-  }
-}
-
 // Whose terminals these are and how they are reached is fixed; the rest can be edited.
 function readTargetForm() {
   const target = getEditingTarget();
@@ -34,8 +20,6 @@ function readTargetForm() {
     ...target,
     name: isSsh ? elements.targetName.value.trim() : target.name,
     sshTarget: isSsh ? elements.targetSsh.value.trim() : "",
-    backend: normalizeBackend(elements.targetBackend.value),
-    kittyBinary: elements.targetKittyBinary.value.trim(),
     tmuxBinary: elements.targetTmuxBinary.value.trim(),
     socketPattern: elements.targetSocketPattern.value.trim(),
     defaultSocket: elements.targetDefaultSocket.value.trim(),
@@ -52,38 +36,32 @@ function writeTargetForm(target) {
   elements.targetSsh.required = isSsh;
   elements.targetName.value = target.name;
   elements.targetSsh.value = target.sshTarget;
-  elements.targetBackend.value = normalizeBackend(target.backend);
-  elements.targetKittyBinary.value = target.kittyBinary;
   elements.targetTmuxBinary.value = target.tmuxBinary;
   elements.targetSocketPattern.value = target.socketPattern;
   elements.targetDefaultSocket.value = target.defaultSocket;
   elements.targetNotes.value = target.notes;
   // The dock always shows the account it runs as.
   elements.removeTargetBtn.hidden = isOwnTarget(target) && state.targets.filter(isOwnTarget).length < 2;
-  syncTargetBackendFormState();
 }
 
 function plural(count, noun) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-function describeUserSessions(target, data) {
+function describeUserSessions(data) {
   const tree = data.tree || [];
   const panes = tree.flatMap((osWindow) => osWindow.tabs.flatMap((tab) => tab.windows));
   if (!tree.length) {
-    return { text: `no ${target.backend} running` };
+    return { text: "no tmux running" };
   }
   return {
-    text: target.backend === "kitty" ? plural(panes.length, "window") : plural(tree.length, "session"),
+    text: plural(tree.length, "session"),
     busy: panes.filter((pane) => pane.agent_status === "busy").length,
     waiting: panes.filter((pane) => pane.agent_status === "waiting").length
   };
 }
 
 function describeUserError(target, message) {
-  if (/^No kitty sockets/.test(message)) {
-    return { text: "no kitty running" };
-  }
   if (target.user && /Permission denied/.test(message)) {
     return { error: `No access any more. ${target.user} can register again.` };
   }
@@ -119,8 +97,6 @@ function renderSavedTargets() {
   const users = new Set(local.map((target) => target.user || ""));
   elements.connectSummary.textContent = `${plural(users.size, "user")} on ${state.host.name}`;
   elements.registerCommand.textContent = state.host.registerCommand;
-  elements.addKittyBtn.hidden = local.some((target) => isOwnTarget(target) && target.backend === "kitty");
-  elements.addKittyBtn.textContent = `Show ${state.host.user}'s kitty windows too`;
 
   const others = state.targets.filter((target) => target.transport === "ssh");
   elements.otherHostsSection.hidden = !others.length;
@@ -160,7 +136,7 @@ async function refreshConnect() {
     renderSavedTargets();
     await Promise.all(state.targets.filter((target) => target.transport !== "ssh").map(async (target) => {
       try {
-        userStatus.set(target.id, describeUserSessions(target, await apiFetch(`/api/sessions?${new URLSearchParams({ targetId: target.id })}`)));
+        userStatus.set(target.id, describeUserSessions(await apiFetch(`/api/sessions?${new URLSearchParams({ targetId: target.id })}`)));
       } catch (error) {
         userStatus.set(target.id, describeUserError(target, error.message));
       }
@@ -242,8 +218,7 @@ function clearSessionSelection() {
   renderSessions();
   renderViewerMeta();
   renderImageAttachment();
-  state.sessionLabels = labelsForTarget(getSelectedTarget());
-  state.sessionBackend = normalizeBackend(getSelectedTarget()?.backend);
+  state.sessionLabels = SESSION_LABELS;
   elements.screenOutput.textContent = "Waiting for a pane...";
   updateStatusBar();
 }
@@ -373,8 +348,6 @@ function bindTargetsEvents() {
     }
   });
 
-  elements.targetBackend.addEventListener("change", () => syncTargetBackendFormState({ swapSocketPattern: true }));
-
   elements.reloadTargetsBtn.addEventListener("click", async () => {
     try {
       await refreshConnect();
@@ -384,15 +357,6 @@ function bindTargetsEvents() {
   });
 
   elements.copyRegisterBtn.addEventListener("click", copyRegisterCommand);
-
-  elements.addKittyBtn.addEventListener("click", async () => {
-    try {
-      await postTarget({ name: `${state.host.user} kitty`, transport: "local", backend: "kitty" });
-      await refreshConnect();
-    } catch (error) {
-      setStatus(error.message, "danger");
-    }
-  });
 
   elements.removeTargetBtn.addEventListener("click", async () => {
     try {

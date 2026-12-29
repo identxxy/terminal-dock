@@ -3,7 +3,7 @@
 
 const STORAGE_KEY = "kitty-remote-deck-ui";
 // Controls inside a pane card that must not select or drag the pane.
-const PANE_CARD_CONTROLS = "[data-close-kind], [data-pane-menu]";
+const PANE_CARD_CONTROLS = "[data-close-pane], [data-pane-menu]";
 
 const DEBUG_STORAGE_KEY = "kitty-remote-deck-debug";
 
@@ -132,57 +132,15 @@ const LIVE_RECONNECT_MAX_MS = 60000;
 
 const ANSI_UTILS = window.KRDAnsiUtils;
 
-// The session tree keeps kitty's shape for every backend; only the names differ.
-// tmux: session -> OS window, window -> tab, pane -> pane. `features` is what
-// the UI shows for a backend; which helper actions a backend implements is the
-// server's business (server/backend_contract.js). A new backend adds an entry
-// here and an <option> in index.html.
-const BACKEND_FEATURES = {
-  kitty: { flatPanes: false, nestedCreate: true, closeSession: false, closeVerb: "Close", paneResize: false, zoom: false, live: false, chat: false },
-  tmux: { flatPanes: true, nestedCreate: false, closeSession: true, closeVerb: "Kill", paneResize: true, zoom: true, live: true, chat: true },
-  mock: { flatPanes: true, nestedCreate: false, closeSession: true, closeVerb: "Kill", paneResize: true, zoom: true, live: false, chat: true }
-};
-
-const BACKEND_DEFAULTS = {
-  kitty: {
-    socketPattern: "/tmp/kitty.sock-*",
-    socketPlaceholder: "/tmp/kitty.sock-*",
-    defaultSocketPlaceholder: "/tmp/kitty.sock-11305",
-    labels: {
-      osWindow: "OS Window",
-      tab: "Tab",
-      window: "Pane",
-      createWindow: "New Window",
-      createTab: "New Tab",
-      createSplit: "New Split"
-    }
-  },
-  tmux: {
-    socketPattern: "",
-    socketPlaceholder: "auto: $TMUX_TMPDIR/tmux-UID/*",
-    defaultSocketPlaceholder: "/tmp/tmux-1000/default",
-    labels: {
-      osWindow: "Session",
-      tab: "Window",
-      window: "Pane",
-      createWindow: "New Session",
-      createTab: "New Window",
-      createSplit: "New Split"
-    }
-  },
-  mock: {
-    socketPattern: "",
-    socketPlaceholder: "ignored",
-    defaultSocketPlaceholder: "ignored",
-    labels: {
-      osWindow: "Session",
-      tab: "Window",
-      window: "Pane",
-      createWindow: "New Session",
-      createTab: "New Window",
-      createSplit: "New Split"
-    }
-  }
+// Names of the tree levels until the first session list brings its own. The tree is
+// session > window > pane, called osWindow, tab and window in the protocol.
+const SESSION_LABELS = {
+  osWindow: "Session",
+  tab: "Window",
+  window: "Pane",
+  createWindow: "New Session",
+  createTab: "New Window",
+  createSplit: "New Split"
 };
 
 const state = {
@@ -196,8 +154,7 @@ const state = {
   selectedSocket: "",
   sessionTree: [],
   flatWindows: [],
-  sessionLabels: BACKEND_DEFAULTS.kitty.labels,
-  sessionBackend: "kitty",
+  sessionLabels: SESSION_LABELS,
   selectedWindowId: null,
   screenText: "",
   autoRefresh: true,
@@ -343,7 +300,6 @@ const elements = {
   registerSection: document.querySelector("#registerSection"),
   registerCommand: document.querySelector("#registerCommand"),
   copyRegisterBtn: document.querySelector("#copyRegisterBtn"),
-  addKittyBtn: document.querySelector("#addKittyBtn"),
   otherHostsSection: document.querySelector("#otherHostsSection"),
   otherHostsCount: document.querySelector("#otherHostsCount"),
   otherTargets: document.querySelector("#otherTargets"),
@@ -429,11 +385,7 @@ const elements = {
   targetNameField: document.querySelector("#targetNameField"),
   targetSsh: document.querySelector("#targetSsh"),
   targetSshField: document.querySelector("#targetSshField"),
-  targetBackend: document.querySelector("#targetBackend"),
-  targetKittyBinary: document.querySelector("#targetKittyBinary"),
-  targetKittyBinaryField: document.querySelector("#targetKittyBinaryField"),
   targetTmuxBinary: document.querySelector("#targetTmuxBinary"),
-  targetTmuxBinaryField: document.querySelector("#targetTmuxBinaryField"),
   targetSocketPattern: document.querySelector("#targetSocketPattern"),
   targetDefaultSocket: document.querySelector("#targetDefaultSocket"),
   targetNotes: document.querySelector("#targetNotes")
@@ -461,7 +413,7 @@ let pollGeneration = 0;
 
 let pollInFlight = false;
 
-// True after Screen-mode scrolling moves the kitty viewport into history.
+// True after Screen-mode scrolling moves the viewport into history.
 let viewportScrolledBack = false;
 
 let lastScreenActivityAt = 0;
@@ -585,22 +537,6 @@ function activeExtent() {
 // tmux pane ids start at %0, so the selection must not be tested for truthiness.
 function hasSelectedWindow() {
   return state.selectedWindowId !== null && state.selectedWindowId !== undefined && state.selectedWindowId !== "";
-}
-
-function normalizeBackend(value) {
-  return BACKEND_DEFAULTS[value] ? value : "kitty";
-}
-
-function backendFeature(name, backend = state.sessionBackend) {
-  return BACKEND_FEATURES[normalizeBackend(backend)][name];
-}
-
-function getBackendDefaults(backend) {
-  return BACKEND_DEFAULTS[normalizeBackend(backend)];
-}
-
-function labelsForTarget(target) {
-  return getBackendDefaults(target?.backend).labels;
 }
 
 function describePaneLocation(pane) {

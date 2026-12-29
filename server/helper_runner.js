@@ -17,10 +17,10 @@ function normalizeTransport(value) {
 }
 
 function normalizeBackend(value) {
-  const backend = String(value || "kitty").trim().toLowerCase();
+  const backend = String(value || "tmux").trim().toLowerCase();
 
   // "mock" is the contract reference backend in remote_helper.py: no terminal, canned answers.
-  if (backend === "kitty" || backend === "tmux" || backend === "mock") {
+  if (backend === "tmux" || backend === "mock") {
     return backend;
   }
 
@@ -70,7 +70,6 @@ function createCommandPayload(target, payload) {
   return {
     ...payload,
     backend: normalizeBackend(target.backend),
-    kittyBinary: target.kittyBinary,
     tmuxBinary: target.tmuxBinary,
     socketPattern: target.socketPattern,
     defaultSocket: target.defaultSocket

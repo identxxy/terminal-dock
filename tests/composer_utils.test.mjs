@@ -70,7 +70,7 @@ test("special key menu groups agent keys by program and keeps terminal controls"
   }
 });
 
-test("special key lookup returns kitty key payloads, chords and repeats", () => {
+test("special key lookup returns key payloads, chords and repeats", () => {
   assert.equal(getSpecialKeyById("tab").key, "tab");
   assert.equal(getSpecialKeyById("ctrl-a").key, "ctrl+a");
   assert.equal(getSpecialKeyById("arrow-left").key, "left");

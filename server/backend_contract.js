@@ -11,25 +11,24 @@
 // Fields the server adds to every payload from the saved target.
 const TARGET_PAYLOAD = {
   backend: "string",
-  kittyBinary: "string?",
   tmuxBinary: "string?",
   socketPattern: "string?",
   defaultSocket: "string?"
 };
 
-// Shapes referenced by name. The session tree keeps kitty's `ls` shape for
-// every backend: OS window > tab > window (the UI calls the last level a pane).
+// Shapes referenced by name. The session tree has three levels: osWindow (a tmux
+// session) > tab (a tmux window) > window (a tmux pane, which the UI calls it too).
 const SHAPES = {
   labels: {
     doc: "UI names for the three tree levels and the create buttons.",
     fields: { osWindow: "string", tab: "string", window: "string", createWindow: "string", createTab: "string", createSplit: "string" }
   },
   osWindow: {
-    doc: "Top level of the tree (kitty OS window, tmux session).",
+    doc: "Top level of the tree (tmux session).",
     fields: { id: "int", title: "string?", is_focused: "bool", tabs: "tab[]" }
   },
   tab: {
-    doc: "Middle level (kitty tab, tmux window).",
+    doc: "Middle level (tmux window).",
     fields: { id: "int", title: "string?", is_focused: "bool", layout: "string?", windows: "window[]" }
   },
   window: {
@@ -108,7 +107,7 @@ const ACTIONS = {
   },
   send_key: {
     backends: "all",
-    doc: "Press `keys` as a chord (kitty key names: enter, escape, ctrl+c, ...), or `key` `repeat` times.",
+    doc: "Press `keys` as a chord (names like enter, escape, ctrl+c, shift+tab), or `key` `repeat` times.",
     payload: { ...PANE, key: "string", keys: "string[]", repeat: "int" },
     result: { socket: "string", windowId: "int", key: "string", keys: "string[]", repeat: "int" }
   },

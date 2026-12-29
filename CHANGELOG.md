@@ -6,13 +6,15 @@
 - A user lets the dock in by running `td register` in their own terminal (`Add a user` in Connect has the one line that also installs `td`), and takes it back with `td unregister`. The dock tells from the connection which account is asking, so nobody can register someone else.
 - The dock runs everything of another user as that account, over ssh to `127.0.0.1` with a key of its own (`~/.ssh/terminal-dock`, authorized for connections from this machine only) and a shared connection. Terminals, files, uploads and Chat keep that account's permissions, and no sudo is involved. `td`, Projects and Harbor name such an account `USER@local`.
 - Hosts reached over SSH fold away under the users and are no longer added in Connect: another machine runs its own dock. Existing ones keep working; `Edit` has `Remove`.
-- A new dock starts with the tmux of the account it runs as, instead of its kitty; `Add a user` offers the kitty windows too.
+- A new dock starts with the tmux of the account it runs as.
 - Saving a target's settings no longer switches the dock to it.
 - Logins without a device token (`KRD_TRUSTED_PORT`, `KRD_LOCAL_LOGIN`, `KRD_TAILSCALE_NAMES`) check which account on the dock's machine opened the connection: only the dock's own, or on the trusted port tailscaled, gets in. Before, any other account there could connect to these ports, send the headers itself and control every terminal.
 - tmux 3.8: keys and `Enter` reach a pane again while a dock shows the session. Since v1.4.2 tmux refused them with `client is read-only`; `td send --enter` too.
 - tmux installed by Homebrew is found on a Mac reached over ssh.
-- kitty: sockets of other users in `/tmp` are no longer offered.
 - `td send` compares the account too before it takes a pane for its own: every account's tmux numbers its panes from `%0`.
+- The kitty backend is gone: the dock drives tmux only. kitty targets in an existing `data/targets.json` are left out, and a dock that had nothing else shows the tmux of the account it runs as. With it went the nested session tree with its `New Tab` and `New Split`, `Terminal` in the settings and `scripts/chrome-smoke.mjs`. `td --tab` and `td img`, which use kitty as the terminal you sit at, stay.
+- Projects list the sessions of the dock's own machine, `local` or `USER@local`. A session of another machine is refused and belongs in the projects of that machine's dock; one dock used to collect them all. Roots and roadmaps of a registered user (`USER@local:/path`) are accepted.
+- `skills/project-member/SKILL.md` records a project with the dock of the machine it runs on, instead of always on one host.
 
 ## v1.4.2
 

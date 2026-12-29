@@ -1,6 +1,6 @@
 // Device-local view splits, after deepseek-harness ui-layout/panes.ts: a binary
 // tree of leaves (one terminal view each) and splits (direction + ratio). The
-// tree lives in browser storage; tmux and kitty never see it.
+// tree lives in browser storage; tmux never sees it.
 (function attachPaneTree(global) {
   const MAX_DEPTH = 8;
   const MAX_NODES = 31;

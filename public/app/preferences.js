@@ -143,8 +143,7 @@ function loadUiPreferences() {
 }
 
 // The last selected pane is restored after a reload when the same target and socket
-// still list it. kitty window ids are not reused within one kitty instance, and the
-// socket path names that instance.
+// still list it: tmux does not reuse pane ids within one server.
 function rememberSelectedPane() {
   if (!state.selectedTargetId || !hasSelectedWindow()) {
     return;

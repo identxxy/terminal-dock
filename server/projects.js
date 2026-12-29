@@ -24,7 +24,7 @@ function projectId(name) {
 // A root is "HOST:PATH", the project folder as td sees it on that host.
 function cleanRoot(root) {
   const text = String(root || "").trim();
-  if (!/^[A-Za-z0-9._-]+:\/./.test(text) && !/^[A-Za-z0-9._-]+:~\//.test(text)) {
+  if (!/^[A-Za-z0-9._@-]+:\/./.test(text) && !/^[A-Za-z0-9._@-]+:~\//.test(text)) {
     throw new Error(`Root ${text || "(empty)"} must look like HOST:/path.`);
   }
   return text;
@@ -33,7 +33,7 @@ function cleanRoot(root) {
 // The roadmap is "HOST:URL", the project's status page and the host that serves it.
 function cleanRoadmap(value) {
   const text = String(value || "").trim();
-  if (text && !/^[A-Za-z0-9._-]+:(file|https?):\/\/\S+$/.test(text)) {
+  if (text && !/^[A-Za-z0-9._@-]+:(file|https?):\/\/\S+$/.test(text)) {
     throw new Error(`Roadmap ${text} must look like HOST:file:///path/index.html.`);
   }
   return text;
@@ -44,6 +44,10 @@ function cleanMember(input) {
   const pane = String(input?.pane || "").trim();
   if (!host || !/^%\d+$/.test(pane)) {
     throw new Error("A member needs a host and a pane id like %12.");
+  }
+  // Every machine runs its own dock with its own projects.
+  if (host !== "local" && !host.endsWith("@local")) {
+    throw new Error(`${host} is another machine; its sessions belong in the projects of its own dock.`);
   }
   return {
     host,

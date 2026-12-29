@@ -97,10 +97,10 @@ test("pane routes validate their body and forward one helper action", async () =
     const call = calls.find((item) => item.action === "send_key");
     assert.deepEqual(call.payload, { socket: "", windowId: 0, key: "ctrl+x", keys: ["ctrl+x", "ctrl+s"], repeat: 5 });
 
-    await api("/api/targets", { method: "POST", body: { id: "kitty", name: "kitty", backend: "kitty" } });
-    const zoom = await api("/api/toggle-zoom", { method: "POST", body: { targetId: "kitty", windowId: 0 } });
-    assert.equal(zoom.status, 400);
-    assert.match((await zoom.json()).error, /toggle_zoom is not supported by kitty targets/);
+    const zoom = await api("/api/toggle-zoom", { method: "POST", body: { targetId: "local", windowId: 0 } });
+    assert.equal((await zoom.json()).zoomed, true);
+    const dropped = await api("/api/targets", { method: "POST", body: { name: "kitty", backend: "kitty" } });
+    assert.match((await dropped.json()).error, /Unsupported target backend: kitty/);
   });
 });
 
@@ -268,8 +268,6 @@ test("a mock target round-trips sessions, screen and input through the real help
     assert.equal((await (await api("/api/conversation/item?targetId=mock&windowId=0&session=mock&at=100")).json()).blocks[0].type, "input");
     assert.equal((await (await api("/api/conversation/prompts?targetId=mock&windowId=0")).json()).prompts.length, 1);
     assert.equal((await api("/api/conversation?targetId=mock&windowId=0&before=-1")).ok, false);
-    await api("/api/targets", { method: "POST", body: { id: "kitty", name: "kitty", backend: "kitty" } });
-    assert.equal((await (await api("/api/conversation?targetId=kitty&windowId=0")).json()).available, false, "a kitty target has none");
   } finally {
     await app.close();
     await rm(dir, { recursive: true, force: true });
@@ -284,6 +282,11 @@ test("projects join the record with live panes and map members to dock targets",
     const added = await api("/api/projects/members", { method: "POST", body: { id: "demo", targetId: "t", windowId: 7, role: "eval: owns eval/" } });
     assert.equal(added.status, 200);
     assert.equal((await api("/api/projects/members", { method: "POST", body: { id: "demo", targetId: "t", windowId: 9 } })).status, 400);
+    await api("/api/targets", { method: "POST", body: { id: "gpu", name: "gpu", sshTarget: "gpu-box" } });
+    hosts.push({ host: "gpu-box", sessions: [{ name: "far", panes: [{ id: "%1" }] }] });
+    const elsewhere = await api("/api/projects/members", { method: "POST", body: { id: "demo", targetId: "gpu", windowId: 1 } });
+    assert.match((await elsewhere.json()).error, /another machine/);
+    hosts.pop();
     const [project] = (await (await api("/api/projects")).json()).projects;
     assert.equal(project.members.length, 1);
     assert.deepEqual(

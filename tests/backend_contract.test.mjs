@@ -97,7 +97,7 @@ test("the helper reports errors through the envelope", async () => {
   assert.match((await helper("create_panel", { kind: "tab" })).error, /sourceWindowId is required/);
 });
 
-test("kitty and tmux action tables implement the required actions", async () => {
+test("the action tables implement the required actions", async () => {
   const source = await readFile(HELPER, "utf8");
   const tableKeys = (name) => {
     const block = source.match(new RegExp(`^${name} = \\{([^}]*)\\}`, "m"));
@@ -105,7 +105,7 @@ test("kitty and tmux action tables implement the required actions", async () => 
     return [...block[1].matchAll(/"(\w+)":/g)].map((match) => match[1]);
   };
   const required = contract.REQUIRED_BACKEND_ACTIONS;
-  for (const table of ["KITTY_ACTIONS", "TMUX_ACTIONS", "MOCK_ACTIONS"]) {
+  for (const table of ["TMUX_ACTIONS", "MOCK_ACTIONS"]) {
     const keys = tableKeys(table);
     assert.deepEqual(required.filter((name) => !keys.includes(name)), [], `${table} is missing required actions`);
     assert.deepEqual(keys.filter((name) => !contract.ACTIONS[name]), [], `${table} has actions the contract does not know`);

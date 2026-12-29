@@ -33,73 +33,25 @@ function getWindowProcessLabel(windowInfo) {
   return basename || "process";
 }
 
-function getFirstWindowInTab(tab) {
-  return (tab?.windows || [])[0] || null;
+function syncSessionCreateControl() {
+  elements.sessionTree.querySelector("#createWindowBtn").disabled = state.sessionCreating || !state.selectedTargetId;
 }
 
-function getFirstWindowInOsWindow(osWindow) {
-  for (const tab of osWindow?.tabs || []) {
-    const windowInfo = getFirstWindowInTab(tab);
-    if (windowInfo) {
-      return windowInfo;
-    }
-  }
-  return null;
-}
-
-function getCreatePanelLabel(kind) {
-  const labels = state.sessionLabels;
-  const text = kind === "tab" ? labels.createTab : kind === "split" ? labels.createSplit : labels.createWindow;
-  return text.replace(/^New\s+/i, "").toLowerCase();
-}
-
-function syncSessionCreateControls() {
-  const buttons = Array.from(elements.sessionTree.querySelectorAll("[data-create-session]"));
-
-  buttons.forEach((button) => {
-    const lacksAnchor = button.dataset.createSession && !button.dataset.sourceWindowId;
-    const kind = button.dataset.createSession || "";
-    button.disabled = state.sessionCreating || lacksAnchor || !state.selectedTargetId;
-    if (kind === "window") {
-      button.disabled = state.sessionCreating || !state.selectedTargetId;
-    }
-  });
-}
-
-async function createKittyPanel(kind, context = {}) {
-  if (!state.selectedTargetId) {
-    setStatus("Choose a connection target first.", "warning");
-    return;
-  }
-
+// Sessions are arranged from the terminal; the dock only adds them.
+async function createSession() {
   if (state.sessionCreating) {
     setStatus("A create action is already running.", "neutral");
     return;
   }
-
-  const payload = {
-    targetId: state.selectedTargetId,
-    socket: state.selectedSocket || "",
-    kind
-  };
-
-  if (context.sourceWindowId) {
-    payload.sourceWindowId = Number(context.sourceWindowId);
-  }
-  if (context.tabId) {
-    payload.tabId = Number(context.tabId);
-  }
-
-  const label = getCreatePanelLabel(kind);
   state.sessionCreating = true;
-  syncSessionCreateControls();
-  setStatus(`Creating new ${label}...`, "neutral");
+  syncSessionCreateControl();
+  setStatus("Creating a session...", "neutral");
 
   try {
     const result = await apiFetch("/api/create-panel", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify({ targetId: state.selectedTargetId, socket: state.selectedSocket || "", kind: "window" })
     });
 
     if (result.socket) {
@@ -110,10 +62,10 @@ async function createKittyPanel(kind, context = {}) {
     if (result.windowId !== undefined && result.windowId !== null) {
       await selectWindow(result.windowId);
     }
-    setStatus(`Created new ${label} #${result.windowId ?? ""}.`, "success");
+    setStatus(`Created a session with pane #${result.windowId ?? ""}.`, "success");
   } finally {
     state.sessionCreating = false;
-    syncSessionCreateControls();
+    syncSessionCreateControl();
   }
 }
 
@@ -197,23 +149,16 @@ function renderMobilePaneSwitcher() {
   }
 }
 
-function bindSessionCreateControls() {
-  elements.sessionTree.querySelectorAll("[data-create-session]").forEach((button) => {
-    button.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      try {
-        await createKittyPanel(button.dataset.createSession, {
-          sourceWindowId: button.dataset.sourceWindowId,
-          tabId: button.dataset.tabId
-        });
-      } catch (error) {
-        setTargetHealth("Create failed", "danger");
-        setStatus(error.message, "danger");
-      }
-    });
+function bindSessionCreateControl() {
+  elements.sessionTree.querySelector("#createWindowBtn").addEventListener("click", async () => {
+    try {
+      await createSession();
+    } catch (error) {
+      setTargetHealth("Create failed", "danger");
+      setStatus(error.message, "danger");
+    }
   });
-
-  syncSessionCreateControls();
+  syncSessionCreateControl();
 }
 
 function renderSessions() {
@@ -224,15 +169,12 @@ function renderSessions() {
   const totalWindows = state.flatWindows.length;
   const selectedTarget = getSelectedTarget();
   const labels = state.sessionLabels;
-  // tmux sessions are created and arranged from the terminal; the deck only adds sessions.
-  const showNestedCreate = backendFeature("nestedCreate");
   const newWindowFooter = `
     <section class="os-window-create-block">
       <button
         class="ghost-button session-create-button create-window-card-button"
         id="createWindowBtn"
         type="button"
-        data-create-session="window"
       >
         <span>${escapeHtml(labels.createWindow)}</span>
         <small>Create ${escapeHtml(labels.osWindow.toLowerCase())} #${state.sessionTree.length + 1}</small>
@@ -241,7 +183,7 @@ function renderSessions() {
   `;
 
   elements.sessionSummary.textContent = selectedTarget
-    ? `${targetLabel(selectedTarget)} · ${backendFeature("flatPanes") ? "" : `${state.sessionTree.length} ${labels.osWindow.toLowerCase()}s / `}${plural(totalWindows, "pane")}`
+    ? `${targetLabel(selectedTarget)} · ${plural(totalWindows, "pane")}`
     : "Choose a user in Connect.";
 
   if (!state.sessionTree.length) {
@@ -251,81 +193,13 @@ function renderSessions() {
       ${newWindowFooter}
     `;
     renderMobilePaneSwitcher();
-    bindSessionCreateControls();
+    bindSessionCreateControl();
     return;
   }
 
-  // tmux panes are listed by project: the session and window levels carry no
+  // Panes are listed by project: the session and window levels carry no
   // information the pane card does not already show.
-  const markup = backendFeature("flatPanes")
-    ? sessionGroupsMarkup(state.flatWindows)
-    : sessionGroupsMarkup([]) + state.sessionTree
-    .map((osWindow) => {
-      const osWindowAnchor = getFirstWindowInOsWindow(osWindow);
-      const tabCreateDisabled = osWindowAnchor ? "" : "disabled";
-      const tabs = (osWindow.tabs || [])
-        .map((tab) => {
-          const tabAnchor = getFirstWindowInTab(tab);
-          const splitCreateDisabled = tabAnchor ? "" : "disabled";
-          const windows = orderedPanes(tab.windows || []).map((window) => paneCardMarkup(window)).join("");
-
-          return `
-            <article class="tab-block">
-              <div class="tab-head">
-                <div>
-                  <h4>${escapeHtml(tab.title || `${labels.tab} ${tab.id}`)}</h4>
-                  <small>${escapeHtml(tab.layout || "")}</small>
-                </div>
-                <div class="session-head-actions">
-                  <span>${escapeHtml(labels.tab.toLowerCase())} #${tab.id}</span>
-                  ${closeButtonMarkup("tab", tab.id, tab.title || `${labels.tab} ${tab.id}`, (tab.windows || []).length)}
-                  ${showNestedCreate ? `<button
-                    class="ghost-button session-create-button"
-                    type="button"
-                    data-create-session="split"
-                    data-tab-id="${escapeAttribute(tab.id)}"
-                    data-source-window-id="${escapeAttribute(tabAnchor ? tabAnchor.id : "")}"
-                    ${splitCreateDisabled}
-                  >${escapeHtml(labels.createSplit)}</button>` : ""}
-                </div>
-              </div>
-              <div class="pane-grid">${windows}</div>
-            </article>
-          `;
-        })
-        .join("");
-
-      return `
-        <section class="os-window-block">
-          <div class="os-window-head">
-            <div>
-              <h3>${escapeHtml(osWindow.title ? `${labels.osWindow} ${osWindow.title}` : `${labels.osWindow} #${osWindow.id}`)}</h3>
-              <small>${osWindow.title
-                ? (osWindow.is_focused ? "attached" : "detached")
-                : (osWindow.is_focused ? "focused now" : "background window")}</small>
-            </div>
-            <div class="session-head-actions">
-              <span>${(osWindow.tabs || []).length} ${escapeHtml(labels.tab.toLowerCase())}s</span>
-              ${backendFeature("closeSession")
-                ? closeButtonMarkup("session", osWindow.id, osWindow.title || `#${osWindow.id}`, countOsWindowPanes(osWindow))
-                : ""}
-              ${showNestedCreate ? `<button
-                class="ghost-button session-create-button"
-                type="button"
-                data-create-session="tab"
-                data-os-window-id="${escapeAttribute(osWindow.id)}"
-                data-source-window-id="${escapeAttribute(osWindowAnchor ? osWindowAnchor.id : "")}"
-                ${tabCreateDisabled}
-              >${escapeHtml(labels.createTab)}</button>` : ""}
-            </div>
-          </div>
-          ${tabs}
-        </section>
-      `;
-    })
-    .join("");
-
-  elements.sessionTree.innerHTML = `${markup}${newWindowFooter}`;
+  elements.sessionTree.innerHTML = `${sessionGroupsMarkup(state.flatWindows)}${newWindowFooter}`;
 
   elements.sessionTree.querySelectorAll("[data-window-id]").forEach((button) => {
     button.addEventListener("click", async (event) => {
@@ -337,7 +211,7 @@ function renderSessions() {
   });
 
   renderMobilePaneSwitcher();
-  bindSessionCreateControls();
+  bindSessionCreateControl();
 }
 
 // The agent in a pane: named by its command, else by td-hook's record.
@@ -393,7 +267,7 @@ function paneCardMarkup(window, { project = null, member = null } = {}) {
         <span class="agent-dot" data-agent="${escapeAttribute(agent ? window.agent_status || "unknown" : "")}"></span>
         <strong>${escapeHtml(title)}</strong>
         <span class="pane-item-id">#${window.id}</span>
-        <span class="pane-item-controls">${paneMenuButtonMarkup(window.id)}${closeButtonMarkup("pane", window.id, title)}</span>
+        <span class="pane-item-controls">${paneMenuButtonMarkup(window.id)}${closeButtonMarkup(window.id, title)}</span>
       </span>
       <span class="pane-item-foot">
         ${role ? `<span class="pane-role">${escapeHtml(role)}</span>` : ""}
@@ -405,44 +279,27 @@ function paneCardMarkup(window, { project = null, member = null } = {}) {
   `;
 }
 
-function countOsWindowPanes(osWindow) {
-  return (osWindow.tabs || []).reduce((total, tab) => total + (tab.windows || []).length, 0);
-}
-
 // The close control lives inside the pane button, so it is a span, not a button.
-function closeButtonMarkup(kind, id, title, paneCount = 1) {
+function closeButtonMarkup(id, title) {
   return `<span
     class="session-close-button"
     role="button"
     tabindex="0"
-    aria-label="Close ${escapeAttribute(title)}"
-    title="Close ${escapeAttribute(title)}"
-    data-close-kind="${kind}"
-    data-close-id="${escapeAttribute(id)}"
+    aria-label="Kill ${escapeAttribute(title)}"
+    title="Kill ${escapeAttribute(title)}"
+    data-close-pane="${escapeAttribute(id)}"
     data-close-title="${escapeAttribute(title)}"
-    data-close-panes="${paneCount}"
   >×</span>`;
 }
 
 async function handleSessionCloseClick(event) {
-  const control = event.target.closest?.("[data-close-kind]");
+  const control = event.target.closest?.("[data-close-pane]");
   if (!control) {
     return;
   }
   event.preventDefault();
   event.stopPropagation();
-  if (!state.selectedTargetId) {
-    return;
-  }
-  const kind = control.dataset.closeKind;
-  const labels = state.sessionLabels;
-  const kindLabel = { session: labels.osWindow, tab: labels.tab, pane: "pane" }[kind] || kind;
-  const panes = Number(control.dataset.closePanes) || 1;
-  const verb = backendFeature("closeVerb");
-  const question =
-    `${verb} ${kindLabel.toLowerCase()} "${control.dataset.closeTitle}"?` +
-    (panes > 1 ? ` ${panes} panes and their processes will be closed.` : " Its process will be closed.");
-  if (!window.confirm(question)) {
+  if (!state.selectedTargetId || !window.confirm(`Kill pane "${control.dataset.closeTitle}"? Its process will be closed.`)) {
     return;
   }
   try {
@@ -452,11 +309,11 @@ async function handleSessionCloseClick(event) {
       body: JSON.stringify({
         targetId: state.selectedTargetId,
         socket: state.selectedSocket || "",
-        kind,
-        id: Number(control.dataset.closeId)
+        kind: "pane",
+        id: Number(control.dataset.closePane)
       })
     });
-    setStatus(`${kindLabel} "${control.dataset.closeTitle}" closed.`, "success");
+    setStatus(`Pane "${control.dataset.closeTitle}" closed.`, "success");
     await loadSessions();
   } catch (error) {
     setStatus(error.message, "danger");
@@ -534,8 +391,7 @@ async function loadSessions(options = {}) {
   const previousWindowId = state.selectedWindowId;
   const deferPaneRefresh = isMobileViewport() && state.mobileScreen !== "chat";
   state.sessionTree = data.tree || [];
-  state.sessionLabels = data.labels || labelsForTarget(getSelectedTarget());
-  state.sessionBackend = normalizeBackend(data.backend || getSelectedTarget()?.backend);
+  state.sessionLabels = data.labels || SESSION_LABELS;
   state.flatWindows = flattenWindows(state.sessionTree);
   state.selectedSocket = data.selectedSocket || "";
   if (!capturedSocket) {
@@ -733,7 +589,7 @@ function bindSessionsEvents() {
   });
 
   elements.sessionTree.addEventListener("keydown", (event) => {
-    if ((event.key === "Enter" || event.key === " ") && event.target.closest?.("[data-close-kind]")) {
+    if ((event.key === "Enter" || event.key === " ") && event.target.closest?.("[data-close-pane]")) {
       handleSessionCloseClick(event).catch((error) => setStatus(error.message, "danger"));
     }
   });
