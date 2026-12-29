@@ -1,6 +1,6 @@
 {
-  "name": "Terminal Dock",
-  "short_name": "Terminal Dock",
+  "name": "{{name}} · Terminal Dock",
+  "short_name": "{{name}}",
   "description": "Browser remote control for tmux terminals.",
   "start_url": "/",
   "display": "standalone",

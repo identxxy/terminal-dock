@@ -3,9 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Terminal Dock</title>
+    <title>{{name}} · Terminal Dock</title>
     <meta name="theme-color" content="#0a1020" />
-    <meta name="apple-mobile-web-app-title" content="Terminal Dock" />
+    <meta name="apple-mobile-web-app-title" content="{{name}}" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -18,8 +18,8 @@
         <div class="brand-block">
           <img class="brand-mark" src="/icon.svg" alt="" width="28" height="28" />
           <div>
-            <p class="eyebrow">Terminal Dock · v1.5.0</p>
-            <h1 class="host-name">Remote Terminal Workbench</h1>
+            <p class="eyebrow">Terminal Dock · v1.5.1</p>
+            <h1 class="host-name">{{name}}</h1>
           </div>
           <p class="host-stats" id="hostStats" hidden></p>
         </div>
@@ -189,6 +189,7 @@
               </div>
               <div class="sidebar-head-actions">
                 <button class="ghost-button head-text-button mobile-only-button" id="mobileLayoutsBtn" type="button">Layouts</button>
+                <button class="ghost-button head-text-button" id="renameDockBtn" type="button" title="The name in the title, the top bar and under the icon of the installed app">Rename</button>
                 <button class="icon-button" id="reloadTargetsBtn" type="button" aria-label="Refresh users">↻</button>
               </div>
             </div>
@@ -237,7 +238,7 @@
 
               <details class="connect-more" id="registerSection">
                 <summary>Add a user</summary>
-                <p>Users add themselves. Sign in to <strong class="host-name">this machine</strong> as that user and run in a terminal:</p>
+                <p>Users add themselves. Sign in to <strong class="host-name">{{name}}</strong> as that user and run in a terminal:</p>
                 <div class="command-line">
                   <code id="registerCommand"></code>
                   <button class="ghost-button head-text-button" id="copyRegisterBtn" type="button">Copy</button>
@@ -484,8 +485,8 @@
       <section class="auth-gate" id="authGate">
         <form class="auth-card" id="authForm">
           <div>
-            <p class="section-kicker">Device Access</p>
-            <h2>Terminal Dock</h2>
+            <p class="section-kicker">Terminal Dock · Device Access</p>
+            <h2 class="host-name">{{name}}</h2>
             <p class="auth-subtitle" id="authDeviceMeta">Checking saved sign-in state.</p>
           </div>
           <label>
@@ -514,7 +515,7 @@
     <script src="/modules/markdown.js?v=1.4.0"></script>
     <script src="/modules/conversation.js?v=1.4.1"></script>
     <!-- app/*.js share one global scope; main.js runs init(). Order matters only for core.js first and main.js last. -->
-    <script src="/app/core.js?v=1.5.0-3"></script>
+    <script src="/app/core.js?v=1.5.1"></script>
     <script src="/app/debug.js?v=1.1.1"></script>
     <script src="/app/preferences.js?v=1.5.0-3"></script>
     <script src="/app/mobile.js?v=1.5.0"></script>
@@ -523,7 +524,7 @@
     <script src="/app/screen.js?v=1.5.0-3"></script>
     <script src="/app/composer.js?v=1.4.1"></script>
     <script src="/app/upload-queue.js?v=1.1.0"></script>
-    <script src="/app/targets.js?v=1.5.0-3"></script>
+    <script src="/app/targets.js?v=1.5.1"></script>
     <script src="/app/sessions.js?v=1.5.0-3"></script>
     <script src="/app/session-drag.js?v=1.4.0"></script>
     <script src="/app/history.js?v=1.4.0"></script>

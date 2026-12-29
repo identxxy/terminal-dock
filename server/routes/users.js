@@ -18,7 +18,7 @@ async function dockPublicKey(ctx) {
     return (await fsp.readFile(`${file}.pub`, "utf8")).trim();
   } catch (error) {
     await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    const comment = `terminal-dock:${os.userInfo().username}@${(await ctx.describeHost()).name.replace(/\s+/g, "-")}`;
+    const comment = `terminal-dock:${os.userInfo().username}@${(await ctx.host.describe()).name.replace(/\s+/g, "-")}`;
     await new Promise((resolve, reject) => {
       execFile("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", comment, "-f", file], (failure, stdout, stderr) =>
         failure ? reject(new Error(stderr.trim() || failure.message)) : resolve());
@@ -83,7 +83,7 @@ module.exports = (context) => [
     auth: "none",
     handler: async (ctx, request, response) => {
       const user = await registrant(ctx, request);
-      const host = await ctx.describeHost();
+      const host = await ctx.host.describe();
       sendJson(response, 200, { user, host: host.name, dockUser: host.user, publicKey: await dockPublicKey(ctx) });
     }
   },

@@ -27,6 +27,7 @@ async function withApp(run, options = {}) {
     peerUid: options.peerUid,
     userName: options.userName,
     dockKeyFile: path.join(dir, "dock-key"),
+    hostsFile: path.join(dir, "td-hosts"),
     // The stub answers with contract-shaped results, checked on the way out so
     // these tests cannot pass on data the real helper would never send.
     runHelper: async (target, action, payload) => {
@@ -448,4 +449,27 @@ test("a user the dock cannot reach is not listed", async () => {
     assert.match((await refused.json()).error, /Permission denied/);
     assert.equal((await (await api("/api/targets")).json()).targets.length, 1);
   }, { peerUid: async () => 4242, userName: async () => "other-user" });
+});
+
+test("the dock is named after its machine until it is renamed, also for the installed app", async () => {
+  await withApp(async ({ base, api, dir }) => {
+    const appName = async () => {
+      const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json();
+      const page = await (await fetch(`${base}/`)).text();
+      return [manifest.short_name, manifest.name, page.match(/<title>(.*?)<\/title>/)[1], page.match(/app-title" content="(.*?)"/)[1]];
+    };
+    const machine = os.hostname().split(".")[0];
+    assert.equal((await appName())[0], machine);
+    await writeFile(path.join(dir, "td-hosts"), "# hosts\nlocal my mac\ngpu\n");
+    assert.deepEqual(await appName(), ["my mac", "my mac · Terminal Dock", "my mac · Terminal Dock", "my mac"]);
+
+    const renamed = await (await api("/api/host", { method: "POST", body: { name: ' A "B" <i>$& ' } })).json();
+    assert.deepEqual([renamed.host.name, renamed.host.machineName], ['A "B" <i>$&', "my mac"]);
+    assert.deepEqual(await appName(), ['A "B" <i>$&', 'A "B" <i>$& · Terminal Dock', "A &#34;B&#34; &#60;i&#62;$&#38; · Terminal Dock", "A &#34;B&#34; &#60;i&#62;$&#38;"]);
+
+    assert.equal((await api("/api/host", { method: "POST", body: { name: "x".repeat(31) } })).status, 400);
+    assert.equal((await fetch(`${base}/api/host`, { method: "POST", body: "{}" })).status, 401);
+    await api("/api/host", { method: "POST", body: { name: "" } });
+    assert.equal((await appName())[0], "my mac");
+  });
 });

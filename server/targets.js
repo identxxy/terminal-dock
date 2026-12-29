@@ -52,7 +52,7 @@ function normalizeTarget(input, fallbackId) {
   return target;
 }
 
-// kitty was a backend before v1.5.0; its targets in older files are left out.
+// kitty was a backend until v1.5.0; its targets in older files are left out.
 function parseTargets(store) {
   return (store.targets || []).filter((target) => target.backend !== "kitty").map((target) => normalizeTarget(target, target.id));
 }

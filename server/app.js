@@ -1,11 +1,11 @@
 const http = require("http");
 const net = require("net");
-const os = require("os");
 const fsp = require("fs").promises;
 const path = require("path");
 const { URL } = require("url");
 const { authenticateSession, createAuthManager, isHolderSignedIn } = require("./auth");
 const { DOCK_KEY_FILE, runHelperAction } = require("./helper_runner");
+const { createHost } = require("./host");
 const { peerUid, userName } = require("./local_peer");
 const { WatcherRegistry } = require("./tmux_watcher");
 const { createLayoutStore } = require("./layouts");
@@ -114,17 +114,6 @@ async function directIdentity(config, request) {
   return { device: { id: holder, label: holder === "local" ? "localhost" : `tailnet: ${request.socket.remoteAddress}` }, holder };
 }
 
-// This machine as the page names it. The name is the one td uses: the `local` line of
-// its hosts file, else the host name.
-async function describeHost(config) {
-  const hosts = await fsp.readFile(path.join(os.homedir(), ".config", "td", "hosts"), "utf8").catch(() => "");
-  return {
-    name: (hosts.match(/^\s*local[ \t]+(\S.*?)\s*$/m) || [])[1] || os.hostname().split(".")[0],
-    user: os.userInfo().username,
-    registerCommand: `curl -fsS http://127.0.0.1:${config.port}/api/register | sh`
-  };
-}
-
 // Everything the routes need, built once per server. Tests pass their own
 // data directory and a stub `runHelper` instead of the Python helper.
 async function createContext(options = {}) {
@@ -164,7 +153,7 @@ async function createContext(options = {}) {
   return {
     config,
     authManager,
-    describeHost: () => describeHost(config),
+    host: createHost({ settingsFile: path.join(dataDir, "settings.json"), port: () => config.port, hostsFile: options.hostsFile }),
     // The account that runs a command on this machine, or "" when it cannot be told.
     localCommandUser: async (request) => {
       const uid = isLocalCommand(config, request) ? await config.peerUid(request.socket) : null;
@@ -199,7 +188,7 @@ async function createContext(options = {}) {
 async function createApp(options = {}) {
   const context = await createContext(options);
   const handleApi = createApiHandler(context);
-  const serveStaticFile = createStaticServer(context.config.publicDir);
+  const serveStaticFile = createStaticServer(context.config.publicDir, async () => (await context.host.describe()).name);
 
   const handleRequest = async (request, response) => {
     const requestUrl = new URL(request.url, `http://${request.headers.host}`);

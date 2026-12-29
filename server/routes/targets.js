@@ -9,7 +9,7 @@ module.exports = () => [
     method: "GET",
     path: "/api/targets",
     auth: "session",
-    handler: async (ctx, request, response) => sendJson(response, 200, { ...(await ctx.targetStore.read()), host: await ctx.describeHost() })
+    handler: async (ctx, request, response) => sendJson(response, 200, { ...(await ctx.targetStore.read()), host: await ctx.host.describe() })
   },
   {
     method: "POST",

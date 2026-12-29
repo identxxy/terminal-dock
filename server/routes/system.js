@@ -25,6 +25,12 @@ module.exports = (context) => [
   },
   {
     method: "POST",
+    path: "/api/host",
+    auth: "session",
+    handler: async (ctx, request, response) => sendJson(response, 200, { host: await ctx.host.rename((await parseRequestBody(request)).name) })
+  },
+  {
+    method: "POST",
     path: "/api/client-log",
     auth: "session",
     handler: async (ctx, request, response) => {

@@ -146,8 +146,8 @@ const SESSION_LABELS = {
 const state = {
   authenticated: false,
   authDevice: null,
-  // The machine this dock runs on: { name, user, registerCommand }.
-  host: { name: "", user: "", registerCommand: "" },
+  // The machine this dock runs on; `name` is the dock's, `machineName` its default.
+  host: { name: "", machineName: "", user: "", registerCommand: "" },
   targets: [],
   selectedTargetId: "",
   editingTargetId: "",
@@ -296,6 +296,8 @@ const elements = {
   targetStatus: document.querySelector("#targetStatus"),
   connectSummary: document.querySelector("#connectSummary"),
   hostNames: document.querySelectorAll(".host-name"),
+  appTitle: document.querySelector('meta[name="apple-mobile-web-app-title"]'),
+  renameDockBtn: document.querySelector("#renameDockBtn"),
   savedTargets: document.querySelector("#savedTargets"),
   registerSection: document.querySelector("#registerSection"),
   registerCommand: document.querySelector("#registerCommand"),

@@ -47,7 +47,24 @@ function sendStaticBuffer(request, response, file, contentType) {
   response.end(encoded.body);
 }
 
-function createStaticServer(publicDir) {
+// Files that carry the dock's name as {{name}}. Browsers read these for the name of the
+// installed app, before anyone signs in and before a script runs.
+const NAMED_FILES = {
+  "index.html": (name) => name.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`),
+  "manifest.webmanifest": (name) => JSON.stringify(name).slice(1, -1)
+};
+
+function createStaticServer(publicDir, dockName) {
+  async function readPublicFile(absolutePath) {
+    const file = await fsp.readFile(absolutePath);
+    const escape = NAMED_FILES[path.relative(publicDir, absolutePath)];
+    if (!escape) {
+      return file;
+    }
+    const name = escape(await dockName());
+    return Buffer.from(file.toString("utf8").replaceAll("{{name}}", () => name));
+  }
+
   return async function serveStaticFile(request, requestPath, response) {
     const normalizedPath = requestPath === "/" ? "/index.html" : requestPath;
     const absolutePath = path.join(publicDir, normalizedPath);
@@ -58,13 +75,13 @@ function createStaticServer(publicDir) {
     }
 
     try {
-      const file = await fsp.readFile(absolutePath);
+      const file = await readPublicFile(absolutePath);
       const ext = path.extname(absolutePath).toLowerCase();
       sendStaticBuffer(request, response, file, MIME_TYPES[ext] || "application/octet-stream");
     } catch (error) {
       // Unknown paths fall back to the app shell.
       try {
-        const file = await fsp.readFile(path.join(publicDir, "index.html"));
+        const file = await readPublicFile(path.join(publicDir, "index.html"));
         sendStaticBuffer(request, response, file, MIME_TYPES[".html"]);
       } catch (fallbackError) {
         sendText(response, 404, "Not found");

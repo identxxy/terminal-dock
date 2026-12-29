@@ -2,7 +2,7 @@
 
 A local web app that drives the tmux sessions of a machine from a browser: an iPad, a phone or another desk, over Tailscale or any other private network. Each machine runs one dock, for all its users who register with it.
 
-Current release: `v1.5.0`. Repository: <https://github.com/identxxy/terminal-dock> (the old `kitty-remote-deck` URL redirects). Browser-storage keys, `KRD_*` environment variables and the `krd_` token prefix keep their pre-1.0 names so existing settings and device tokens carry over.
+Current release: `v1.5.1`. Repository: <https://github.com/identxxy/terminal-dock> (the old `kitty-remote-deck` URL redirects). Browser-storage keys, `KRD_*` environment variables and the `krd_` token prefix keep their pre-1.0 names so existing settings and device tokens carry over.
 
 ## What It Does
 
@@ -93,6 +93,10 @@ What happens underneath: a tmux socket is readable by its own account only, and 
 Requirements: an ssh server that accepts connections on `127.0.0.1` and lets the account in (macOS: System Settings > General > Sharing > Remote Login). The command trusts whatever answers on the dock's port, so run it while the dock is up.
 
 On macOS, start tmux from the user's desktop (Terminal, or a LaunchAgent) rather than with `New Session` in the dock: a tmux server started over ssh cannot read the login keychain, and Claude Code is signed out in it.
+
+### The Dock's Name
+
+Each dock goes by the name of its machine (the `local` line of `~/.config/td/hosts`, else the host name): in the title, the top bar, the sign-in page and under its icon when the page is installed as an app on a phone. `Rename` in Connect sets another one; empty goes back. An installed app takes its name when it is installed, so remove and install it again after renaming. The name is readable without signing in.
 
 ### Settings
 

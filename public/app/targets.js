@@ -107,9 +107,28 @@ function renderSavedTargets() {
 function applyHost(host) {
   state.host = host;
   document.title = `${host.name} · Terminal Dock`;
+  elements.appTitle.content = host.name;
   elements.hostNames.forEach((element) => {
     element.textContent = host.name;
   });
+}
+
+async function renameDock() {
+  const name = window.prompt(`Name of this dock, also under its icon when installed as an app. Empty for ${state.host.machineName}:`, state.host.name);
+  if (name === null) {
+    return;
+  }
+  const data = await apiFetch("/api/host", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name })
+  });
+  applyHost(data.host);
+  // Browsers read the manifest once per page; a new link makes them read the new name.
+  const manifest = document.querySelector('link[rel="manifest"]');
+  manifest.replaceWith(manifest.cloneNode());
+  renderSavedTargets();
+  setStatus(`This dock is now called ${data.host.name}. An app installed before keeps its old name until it is installed again.`, "success");
 }
 
 function isConnectShown() {
@@ -357,6 +376,14 @@ function bindTargetsEvents() {
   });
 
   elements.copyRegisterBtn.addEventListener("click", copyRegisterCommand);
+
+  elements.renameDockBtn.addEventListener("click", async () => {
+    try {
+      await renameDock();
+    } catch (error) {
+      setStatus(error.message, "danger");
+    }
+  });
 
   elements.removeTargetBtn.addEventListener("click", async () => {
     try {
