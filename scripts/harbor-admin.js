@@ -3,6 +3,8 @@
 const { spawnSync } = require("child_process");
 const path = require("path");
 const { createHarbor, LEVELS, MODES } = require("../server/harbor");
+const { sshArguments } = require("../server/helper_runner");
+const { hostTarget } = require("../server/targets");
 
 const ROOT_DIR = path.join(__dirname, "..");
 const DATA_DIR = process.env.KRD_DATA_DIR || path.join(ROOT_DIR, "data");
@@ -117,7 +119,7 @@ for the scope, rules and API, then send requests as it describes.
   const stateFile = `.local/state/terminal-dock/panes/${pane.id.slice(1)}.json`;
   const hooked = host === "local"
     ? require("fs").existsSync(path.join(require("os").homedir(), stateFile))
-    : spawnSync("ssh", ["-o", "BatchMode=yes", host, `test -f ~/${stateFile}`]).status === 0;
+    : spawnSync("ssh", ["-o", "BatchMode=yes", ...sshArguments(hostTarget(host)), `test -f ~/${stateFile}`]).status === 0;
   if (!hooked) {
     console.log(`\nWarning: ${host}:${pane.id} has no td-hook state, so requests will be refused. Install the hooks on ${host} (td hooks install) and let that agent handle one prompt.`);
   }

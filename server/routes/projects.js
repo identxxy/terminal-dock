@@ -1,14 +1,10 @@
 const { parseRequestBody, sendJson } = require("../http_utils");
-const { dockTarget } = require("../targets");
+const { dockTarget, hostAlias } = require("../targets");
 const { withLivePanes } = require("../projects");
 
 // Projects in the Sessions list: the recorded projects joined with every host's live panes
 // (ctx.listPanes, `td ls --json`). Agents and the project-member skill write
 // the record with scripts/project-admin.js.
-function hostAlias(target) {
-  return target.transport === "local" ? "local" : target.sshTarget;
-}
-
 // "HOST:URL" -> the URL, the dock target that opens it and the pending decisions.
 async function roadmapView(ctx, targets, roadmap) {
   const colon = (roadmap || "").indexOf(":");

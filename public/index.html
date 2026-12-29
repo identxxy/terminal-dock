@@ -10,7 +10,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="stylesheet" href="/styles.css?v=1.4.1" />
+    <link rel="stylesheet" href="/styles.css?v=1.5.0" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -18,8 +18,8 @@
         <div class="brand-block">
           <img class="brand-mark" src="/icon.svg" alt="" width="28" height="28" />
           <div>
-            <p class="eyebrow">Terminal Dock · v1.4.2</p>
-            <h1>Remote Terminal Workbench</h1>
+            <p class="eyebrow">Terminal Dock · v1.5.0</p>
+            <h1 class="host-name">Remote Terminal Workbench</h1>
           </div>
           <p class="host-stats" id="hostStats" hidden></p>
         </div>
@@ -185,87 +185,84 @@
             <div class="sidebar-head">
               <div>
                 <h2>Connect</h2>
+                <p class="sidebar-sub" id="connectSummary">Users of this machine</p>
               </div>
               <div class="sidebar-head-actions">
                 <button class="ghost-button head-text-button mobile-only-button" id="mobileLayoutsBtn" type="button">Layouts</button>
-                <button class="ghost-button head-text-button" id="newTargetBtn" type="button" title="Add a machine or terminal to connect to">New</button>
-                <button class="icon-button" id="reloadTargetsBtn" type="button" aria-label="Reload targets">↻</button>
+                <button class="icon-button" id="reloadTargetsBtn" type="button" aria-label="Refresh users">↻</button>
               </div>
             </div>
 
-            <div class="saved-targets scroll-panel" id="savedTargets"></div>
+            <div class="connect-body scroll-panel">
+              <div class="saved-targets" id="savedTargets"></div>
 
-            <form id="targetForm" class="target-form" hidden>
-              <section class="settings-section connection-section">
-                <div class="section-row-head">
-                  <span>Connection</span>
-                  <small>local / ssh</small>
+              <form id="targetForm" class="target-form" hidden>
+                <section class="settings-section kitty-section">
+                  <div class="section-row-head">
+                    <span id="targetFormTitle">Settings</span>
+                    <button class="ghost-button head-text-button danger-text" id="removeTargetBtn" type="button">Remove</button>
+                  </div>
+                  <label id="targetNameField">
+                    <span>Name</span>
+                    <input id="targetName" name="name" />
+                  </label>
+                  <label id="targetSshField">
+                    <span>SSH host</span>
+                    <input id="targetSsh" name="sshTarget" placeholder="ssh-host" />
+                  </label>
+                  <label>
+                    <span>Terminal</span>
+                    <select id="targetBackend" name="backend" required>
+                      <option value="tmux">tmux</option>
+                      <option value="kitty">kitty (GUI terminal)</option>
+                      <option value="mock">mock (no terminal, canned data)</option>
+                    </select>
+                  </label>
+                  <label id="targetKittyBinaryField">
+                    <span>kitty binary</span>
+                    <input id="targetKittyBinary" name="kittyBinary" placeholder="kitty" />
+                  </label>
+                  <label id="targetTmuxBinaryField" hidden>
+                    <span>tmux binary</span>
+                    <input id="targetTmuxBinary" name="tmuxBinary" placeholder="tmux" />
+                  </label>
+                  <label>
+                    <span>Socket pattern</span>
+                    <input id="targetSocketPattern" name="socketPattern" placeholder="/tmp/kitty.sock-*" />
+                  </label>
+                  <label>
+                    <span>Default socket (optional)</span>
+                    <input id="targetDefaultSocket" name="defaultSocket" placeholder="/tmp/kitty.sock-11305" />
+                  </label>
+                  <label>
+                    <span>Notes (optional)</span>
+                    <textarea id="targetNotes" name="notes" rows="2"></textarea>
+                  </label>
+                </section>
+
+                <div class="sidebar-sticky-actions">
+                  <button class="ghost-button" id="cancelTargetBtn" type="button">Cancel</button>
+                  <button class="ghost-button" id="testTargetBtn" type="button">Test</button>
+                  <button class="secondary-button" id="saveTargetBtn" type="submit">Save</button>
                 </div>
-                <label>
-                  <span>Name</span>
-                  <input id="targetName" name="name" placeholder="Local Kitty" required />
-                </label>
-                <label>
-                  <span>Transport</span>
-                  <select id="targetTransport" name="transport" required>
-                    <option value="local">Local</option>
-                    <option value="ssh">SSH</option>
-                  </select>
-                </label>
-                <label>
-                  <span>SSH Target</span>
-                  <input id="targetSsh" name="sshTarget" placeholder="ssh-host" />
-                </label>
-                <label>
-                  <span>Backend</span>
-                  <select id="targetBackend" name="backend" required>
-                    <option value="kitty">kitty (GUI terminal)</option>
-                    <option value="tmux">tmux (headless server)</option>
-                    <option value="mock">mock (no terminal, canned data)</option>
-                  </select>
-                </label>
-              </section>
+              </form>
 
-              <section class="settings-section kitty-section">
-                <div class="section-row-head">
-                  <span id="targetBackendSectionTitle">Kitty Remote Control</span>
-                  <small id="targetBackendSectionHint">kitty @</small>
+              <details class="connect-more" id="registerSection">
+                <summary>Add a user</summary>
+                <p>Users add themselves. Sign in to <strong class="host-name">this machine</strong> as that user and run in a terminal:</p>
+                <div class="command-line">
+                  <code id="registerCommand"></code>
+                  <button class="ghost-button head-text-button" id="copyRegisterBtn" type="button">Copy</button>
                 </div>
-                <label id="targetKittyBinaryField">
-                  <span>Kitty Binary</span>
-                  <input id="targetKittyBinary" name="kittyBinary" placeholder="kitty" />
-                </label>
-                <label id="targetTmuxBinaryField" hidden>
-                  <span>tmux Binary</span>
-                  <input id="targetTmuxBinary" name="tmuxBinary" placeholder="tmux" />
-                </label>
-                <label>
-                  <span>Socket Pattern</span>
-                  <input id="targetSocketPattern" name="socketPattern" placeholder="/tmp/kitty.sock-*" />
-                </label>
-                <label>
-                  <span>Default Socket (optional)</span>
-                  <input id="targetDefaultSocket" name="defaultSocket" placeholder="/tmp/kitty.sock-11305" />
-                </label>
-              </section>
+                <p>It asks first, then this dock can use that user's tmux. <code>~/.local/bin/td unregister</code> takes it back.</p>
+                <button class="ghost-button" id="addKittyBtn" type="button" hidden></button>
+              </details>
 
-              <section class="settings-section notes-section">
-                <div class="section-row-head">
-                  <span>Notes</span>
-                  <small>optional</small>
-                </div>
-                <label>
-                  <span>Notes</span>
-                  <textarea id="targetNotes" name="notes" rows="3" placeholder="Record this machine's purpose, layout, or conventions."></textarea>
-                </label>
-              </section>
-
-              <div class="sidebar-sticky-actions">
-                <button class="ghost-button" id="cancelTargetBtn" type="button">Cancel</button>
-                <button class="ghost-button" id="testTargetBtn" type="button">Test</button>
-                <button class="secondary-button" id="saveTargetBtn" type="submit">Save</button>
-              </div>
-            </form>
+              <details class="connect-more" id="otherHostsSection" hidden>
+                <summary>Other hosts over SSH <span class="connect-count" id="otherHostsCount"></span></summary>
+                <div class="saved-targets" id="otherTargets"></div>
+              </details>
+            </div>
 
             <div class="status-panel" id="targetStatus"></div>
           </section>
@@ -487,7 +484,7 @@
       <footer class="status-bar">
         <div class="status-group primary">
           <span class="status-pill" id="targetHealth">Disconnected</span>
-          <span id="statusTargetName">Target: -</span>
+          <span id="statusTargetName">User: -</span>
           <span id="statusSocketName">Socket: auto</span>
         </div>
         <div class="status-group secondary">
@@ -530,26 +527,26 @@
     <script src="/modules/markdown.js?v=1.4.0"></script>
     <script src="/modules/conversation.js?v=1.4.1"></script>
     <!-- app/*.js share one global scope; main.js runs init(). Order matters only for core.js first and main.js last. -->
-    <script src="/app/core.js?v=1.4.1"></script>
+    <script src="/app/core.js?v=1.5.0-2"></script>
     <script src="/app/debug.js?v=1.1.1"></script>
     <script src="/app/preferences.js?v=1.4.0-3"></script>
-    <script src="/app/mobile.js?v=1.4.0"></script>
-    <script src="/app/shell.js?v=1.4.0-4"></script>
-    <script src="/app/browser.js?v=1.4.0"></script>
+    <script src="/app/mobile.js?v=1.5.0"></script>
+    <script src="/app/shell.js?v=1.5.0"></script>
+    <script src="/app/browser.js?v=1.5.0"></script>
     <script src="/app/screen.js?v=1.4.1"></script>
     <script src="/app/composer.js?v=1.4.1"></script>
     <script src="/app/upload-queue.js?v=1.1.0"></script>
-    <script src="/app/targets.js?v=1.4.0-2"></script>
-    <script src="/app/sessions.js?v=1.4.0-5"></script>
+    <script src="/app/targets.js?v=1.5.0-2"></script>
+    <script src="/app/sessions.js?v=1.5.0"></script>
     <script src="/app/session-drag.js?v=1.4.0"></script>
     <script src="/app/history.js?v=1.4.0"></script>
     <script src="/app/chat.js?v=1.4.1"></script>
-    <script src="/app/host-stats.js?v=1.1.3"></script>
-    <script src="/app/views.js?v=1.4.0-3"></script>
-    <script src="/app/layouts.js?v=1.2.1"></script>
+    <script src="/app/host-stats.js?v=1.5.0"></script>
+    <script src="/app/views.js?v=1.5.0"></script>
+    <script src="/app/layouts.js?v=1.5.0"></script>
     <script src="/app/live.js?v=1.4.0"></script>
     <script src="/app/harbor.js?v=1.3.3"></script>
     <script src="/app/projects.js?v=1.4.0-2"></script>
-    <script src="/app/main.js?v=1.4.0-2"></script>
+    <script src="/app/main.js?v=1.5.0"></script>
   </body>
 </html>

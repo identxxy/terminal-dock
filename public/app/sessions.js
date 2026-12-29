@@ -241,8 +241,8 @@ function renderSessions() {
   `;
 
   elements.sessionSummary.textContent = selectedTarget
-    ? `${selectedTarget.name} · ${backendFeature("flatPanes") ? "" : `${state.sessionTree.length} ${labels.osWindow.toLowerCase()}s / `}${totalWindows} panes`
-    : "Choose a target in Connect.";
+    ? `${targetLabel(selectedTarget)} · ${backendFeature("flatPanes") ? "" : `${state.sessionTree.length} ${labels.osWindow.toLowerCase()}s / `}${plural(totalWindows, "pane")}`
+    : "Choose a user in Connect.";
 
   if (!state.sessionTree.length) {
     elements.sessionTree.innerHTML = `

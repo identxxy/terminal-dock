@@ -11,6 +11,7 @@ function collectRoutes(context) {
     ...require("./system")(context),
     ...require("./auth")(context),
     ...require("./targets")(context),
+    ...require("./users")(context),
     ...require("./stores")(context),
     ...require("./browser")(context),
     ...require("./panes")(context),

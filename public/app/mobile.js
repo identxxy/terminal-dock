@@ -178,7 +178,7 @@ function scheduleMobileAutoConnect(options = {}) {
     }
 
     mobileAutoConnectInFlight = true;
-    setStatus("Auto Connect: connecting to the last target...", "neutral");
+    setStatus("Auto Connect: connecting to the last user...", "neutral");
 
     try {
       await connectSelectedTarget({ source: "auto" });

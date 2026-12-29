@@ -39,6 +39,12 @@ ACTION = sys.argv[1]
 PAYLOAD = decode_payload(sys.argv[2])
 
 
+# A non-interactive ssh shell skips rc files, so Homebrew's tmux is not on PATH.
+os.environ["PATH"] = os.pathsep.join(
+    [os.environ.get("PATH") or os.defpath, "/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.local/bin")]
+)
+
+
 def utc_now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -97,6 +103,9 @@ def discover_sockets():
     if BACKEND == "tmux":
         # A tmux server that exited uncleanly leaves its socket file behind.
         sockets = [path for path in sockets if socket_is_live(path)]
+    else:
+        # /tmp also holds the kitty sockets of this machine's other users.
+        sockets = [path for path in sockets if os.stat(path).st_uid == os.getuid()]
     sockets.sort(key=lambda item: os.path.getmtime(item), reverse=True)
     return sockets
 
@@ -754,6 +763,12 @@ def run_tmux(args, socket, stdin_text=None):
         timeout=20,
         check=False,
     )
+    if "client is read-only" in completed.stderr and "send-keys" in args and "-c" not in args:
+        # tmux 3.8 checks send-keys against some attached client, and that can be the
+        # dock's own read-only watcher. An empty client name picks none; older versions
+        # have no -c here, and no such check.
+        after = args.index("send-keys") + 1
+        return run_tmux([*args[:after], "-c", "", *args[after:]], socket, stdin_text)
     if completed.returncode != 0:
         raise RuntimeError(completed.stderr.strip() or completed.stdout.strip() or "tmux command failed")
     return completed.stdout

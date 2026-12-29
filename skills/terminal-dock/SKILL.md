@@ -8,7 +8,10 @@ description: Read the user's tmux terminals on mc, vox-ht, vox-iadc (the panes T
 `td` lists and reads tmux panes on every host in `~/.config/td/hosts` (plus
 `local`) over SSH. It needs no token. It is installed at `~/.local/bin/td`,
 which is not on PATH in every shell, so call it by that path. Run
-`~/.local/bin/td ls` first to see host aliases.
+`~/.local/bin/td ls` first to see host aliases. An alias `USER@local` is another
+account on this machine that registered with the dock of this account (`td
+register`): its files and sessions are its own, and `ListAgents` does not list
+its Claude sessions, so message those with `td send`.
 
 ## Commands
 

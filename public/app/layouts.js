@@ -256,7 +256,7 @@ function describeLayout(layout) {
   const leafNodes = PANE_TREE.leaves(layout.paneRoot);
   const parts = leafNodes.map((leafNode) => {
     const target = state.targets.find((item) => item.id === leafNode.actor.targetId);
-    const name = target ? target.name : leafNode.actor.targetId || "unbound";
+    const name = target ? targetLabel(target) : leafNode.actor.targetId || "unbound";
     return leafNode.actor.windowId === null ? name : `${name} #${leafNode.actor.windowId}`;
   });
   const browser = normalizeBrowserState(layout.browser);

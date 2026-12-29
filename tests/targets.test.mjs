@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { createTargetStore, normalizeTarget } from "../server/targets.js";
+import { createTargetStore, dockTarget, hostAlias, hostTarget, normalizeTarget } from "../server/targets.js";
 
 async function withStore(run) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "krd-targets-"));
@@ -46,7 +46,7 @@ test("upsert, select and resolve round-trip through the file", async () => {
     assert.equal(updated.id, created.id);
     const read = await store.read();
     assert.equal(read.targets.find((target) => target.id === created.id).name, "gpu 2");
-    assert.equal(read.lastSelectedTargetId, created.id);
+    assert.equal(read.lastSelectedTargetId, "local", "saving settings does not switch the dock");
 
     await store.select("local");
     assert.equal((await store.read()).lastSelectedTargetId, "local");
@@ -56,5 +56,27 @@ test("upsert, select and resolve round-trip through the file", async () => {
     assert.equal((await store.resolve({ target: { name: "adhoc" } })).name, "adhoc");
     await assert.rejects(store.resolve({ targetId: "missing" }), /was not found/);
     await assert.rejects(store.resolve({}), /targetId or target payload/);
+  });
+});
+
+test("a local target can belong to another account on the machine", async () => {
+  const other = normalizeTarget({ id: "o", name: "other", backend: "tmux", user: " other-user " });
+  assert.equal(other.user, "other-user");
+  assert.equal(normalizeTarget({ name: "me", user: os.userInfo().username }).user, "", "the dock's own account needs no ssh");
+  assert.equal(normalizeTarget({ name: "gpu", sshTarget: "gpu-box", user: "x" }).user, "");
+  assert.throws(() => normalizeTarget({ name: "x", user: "-oProxyCommand=x" }), /Invalid user name/);
+
+  const own = normalizeTarget({ id: "me", name: "me", backend: "tmux" });
+  const gpu = normalizeTarget({ id: "gpu", name: "gpu", sshTarget: "gpu-box", backend: "tmux" });
+  for (const target of [own, other, gpu]) {
+    const alias = hostAlias(target);
+    assert.equal(dockTarget([own, other, gpu], alias).id, target.id);
+    assert.equal(hostAlias(hostTarget(alias)), alias);
+  }
+  assert.equal(hostAlias(other), "other-user@local");
+
+  await withStore(async (store) => {
+    await store.write({ targets: [other] });
+    assert.deepEqual((await store.read()).targets.map((target) => target.id), ["local", "o"]);
   });
 });

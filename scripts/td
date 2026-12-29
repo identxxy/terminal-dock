@@ -39,13 +39,20 @@ local tmux plus every host in ~/.config/td/hosts, reached over ssh.
   --socket NAME           use tmux -L NAME on every host
   --hosts a,b,c           override the hosts file for this run
 
-Hosts file: one host per line, "alias [display name]"; "local" is this machine.
+  td register             let the Terminal Dock that another account runs on this machine
+                          use your tmux: it shows in the dock's Connect view, and as
+                          USER@local in that account's td
+  td unregister           take that back
+
+Hosts file: one host per line, "alias [display name]"; "local" is this machine. On the
+account that runs a dock, the accounts registered with it are listed too.
 """
 
 import argparse
 import concurrent.futures
 import hashlib
 import curses
+import getpass
 import json
 import os
 import re
@@ -54,9 +61,16 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 HOSTS_FILE = os.path.expanduser("~/.config/td/hosts")
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6"]
+# USER@local, an account registered with the dock that this account runs. Same options as
+# the dock (server/helper_runner.js), so both share a connection.
+LOCAL_USER = re.compile(r"([A-Za-z_][A-Za-z0-9_.-]*)@local")
+LOCAL_USER_OPTS = ["-o", "IdentityFile=" + os.path.expanduser("~/.ssh/terminal-dock"), "-o", "IdentitiesOnly=yes",
+                   "-o", "StrictHostKeyChecking=accept-new", "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/td-%C", "-o", "ControlPersist=60"]
 SEP = "␟"
 # Non-interactive ssh shells skip rc files, so Homebrew/user tmux is not on PATH.
 PATH_PREFIX = 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; '
@@ -99,13 +113,35 @@ def load_hosts(override):
                 hosts.append((parts[0], parts[1] if len(parts) > 1 else parts[0]))
     except FileNotFoundError:
         pass
-    return hosts or [("local", "local")]
+    return (hosts or [("local", "local")]) + registered_users({alias for alias, _ in hosts})
+
+
+def registered_users(known):
+    """Accounts registered with the dock this td is part of (a copy of td has none)."""
+    checkout = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    try:
+        with open(os.path.join(checkout, "data", "targets.json"), encoding="utf-8") as handle:
+            targets = json.load(handle)["targets"]
+    except (OSError, ValueError, KeyError):
+        return []
+    users = {target["user"] for target in targets if target.get("transport") == "local" and target.get("backend") == "tmux" and target.get("user")}
+    return [(f"{user}@local", user) for user in sorted(users) if f"{user}@local" not in known]
+
+
+def ssh_destination(alias):
+    match = LOCAL_USER.fullmatch(alias)
+    return f"{match.group(1)}@127.0.0.1" if match else alias
+
+
+def ssh_target(alias):
+    """ssh arguments that name the host: options another local account needs, then the destination."""
+    return [*(LOCAL_USER_OPTS if LOCAL_USER.fullmatch(alias) else []), ssh_destination(alias)]
 
 
 def remote_command(alias, command):
     if alias == "local":
         return ["sh", "-c", command]
-    return ["ssh", *SSH_OPTS, alias, command]
+    return ["ssh", *SSH_OPTS, *ssh_target(alias), command]
 
 
 def list_host(alias, display, socket):
@@ -247,7 +283,7 @@ def attach(alias, name, socket, tab, title=None):
             + 'infocmp "$TERM" >/dev/null 2>&1 || export TERM=xterm-256color; exec '
             + " ".join(shlex.quote(part) for part in tmux_argv(socket, "new-session", "-A", "-s", name))
         )
-        argv = ["ssh", "-t", alias, inner]
+        argv = ["ssh", "-t", *ssh_target(alias), inner]
     if tab:
         launch = [*kitten_argv(), "launch", "--type=tab", "--tab-title", title or f"{alias}:{name}", *argv]
         completed = subprocess.run(launch, check=False)
@@ -305,7 +341,7 @@ def parse_attach(cmdline, aliases):
     if program == "tmux":
         return ("local", session)
     if program == "ssh":
-        alias = next((arg for arg in cmdline[1:] if arg in aliases), None)
+        alias = next((alias for alias in aliases if ssh_destination(alias) in cmdline[1:]), None)
         return (alias, session) if alias else None
     return None
 
@@ -543,7 +579,7 @@ def send_command(args, hosts, aliases, options):
     sock = f"-L {shlex.quote(options.socket)}" if options.socket else ""
     quoted = shlex.quote(target)
     probe = PATH_PREFIX + (
-        f"hostname; date +%s; tmux {sock} display-message -p -t {quoted} '#{{pane_id}}{SEP}#{{session_name}}{SEP}#{{pane_in_mode}}{SEP}#{{pane_tty}}{SEP}#{{@td_input_until}}' "
+        f"hostname; id -un; date +%s; tmux {sock} display-message -p -t {quoted} '#{{pane_id}}{SEP}#{{session_name}}{SEP}#{{pane_in_mode}}{SEP}#{{pane_tty}}{SEP}#{{@td_input_until}}' "
         f"&& tmux {sock} list-clients -t \"$(tmux {sock} display-message -p -t {quoted} '#{{session_name}}')\" -F 'client{SEP}#{{client_control_mode}}#{{client_readonly}}' "
         f"&& t=$(tmux {sock} display-message -p -t {quoted} '#{{pane_tty}}') && ps -t \"${{t#/dev/}}\" -o pid= -o tpgid= -o args="
     )
@@ -552,14 +588,15 @@ def send_command(args, hosts, aliases, options):
         error = completed.stderr.decode(errors="replace").strip().splitlines()
         sys.exit(f"{alias}: {error[-1] if error else f'exit {completed.returncode}'}")
     lines = completed.stdout.decode(errors="replace").splitlines()
-    remote_host, remote_time = lines[:2]
-    pane, session, in_mode, _tty, input_until = lines[2].split(SEP)
-    clients = [line.split(SEP)[1] for line in lines[3:] if line.startswith(f"client{SEP}")]
+    remote_host, remote_user, remote_time = lines[:3]
+    pane, session, in_mode, _tty, input_until = lines[3].split(SEP)
+    clients = [line.split(SEP)[1] for line in lines[4:] if line.startswith(f"client{SEP}")]
     attached = sum(flags != DOCK_WATCHER for flags in clients)
-    agent, foreground = foreground_agent([line for line in lines[3:] if not line.startswith(f"client{SEP}")])
+    agent, foreground = foreground_agent([line for line in lines[4:] if not line.startswith(f"client{SEP}")])
 
     me = os.environ.get("TMUX_PANE", "")
-    if me and pane == me and remote_host == os.uname().nodename:
+    # Every account's tmux numbers its panes from %0.
+    if me and pane == me and remote_host == os.uname().nodename and remote_user == getpass.getuser():
         refuse(options, f"{alias}:{pane} is the pane this command runs in")
     if not agent:
         refuse(options, f"{alias}:{pane} runs {foreground or 'nothing'!r}, not Claude Code or Codex; td send only writes to agents")
@@ -605,7 +642,9 @@ def send_command(args, hosts, aliases, options):
                 if landed or time.time() > deadline:
                     break
         if landed:
-            run(f"tmux {sock} send-keys -t {shlex.quote(pane)} Enter")
+            # With a dock watching, tmux 3.8 refuses unless told to use no client (see run_tmux in remote_helper.py).
+            keys = f"-t {shlex.quote(pane)} Enter"
+            run(f"tmux {sock} send-keys {keys} 2>/dev/null || tmux {sock} send-keys -c '' {keys}")
             entered = True
     record = json.dumps({**json.loads(record), "entered": entered}, ensure_ascii=False)
     run('d="$HOME/.local/state/terminal-dock"; mkdir -p "$d" && ' f'printf "%s\\n" {shlex.quote(record)} >> "$d/audit.jsonl"')
@@ -698,30 +737,115 @@ def harbor_command(args, aliases, options):
     sys.exit(completed.returncode)
 
 
+AUTHORIZED_KEYS = os.path.realpath(os.path.expanduser("~/.ssh/authorized_keys"))
+# The dock's key works from this machine only. A terminal is all it needs, and with one
+# it can do whatever this account can.
+KEY_OPTIONS = 'restrict,pty,from="127.0.0.1,::1"'
+
+
+def dock_request(dock, path, method="GET"):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(dock + path, data=b"{}" if method == "POST" else None, method=method), timeout=40) as reply:
+            return json.load(reply), ""
+    except urllib.error.HTTPError as error:
+        try:
+            return None, json.load(error)["error"]
+        except (ValueError, KeyError):
+            return None, f"HTTP {error.code}"
+    except OSError as error:
+        return None, f"no Terminal Dock answers at {dock} ({getattr(error, 'reason', error)})"
+
+
+def authorized_lines():
+    try:
+        with open(AUTHORIZED_KEYS, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def write_authorized(lines):
+    os.makedirs(os.path.dirname(AUTHORIZED_KEYS), mode=0o700, exist_ok=True)
+    temporary = AUTHORIZED_KEYS + ".td"
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
+        handle.write("".join(line + "\n" for line in lines))
+    os.replace(temporary, AUTHORIZED_KEYS)
+
+
+def register_command(args, options):
+    dock = options.dock.rstrip("/")
+    before = authorized_lines()
+    # The comment of the dock's key is terminal-dock:USER@HOST.
+    without = [line for line in before if " terminal-dock:" not in line]
+    if args[0] == "unregister":
+        # The key goes first: that shuts the dock out even when it is not running.
+        write_authorized(without)
+        print(f"Removed {len(before) - len(without)} dock key from {AUTHORIZED_KEYS}.")
+        _, error = dock_request(dock, "/api/unregister", "POST")
+        print(f"The dock may still list this account: {error}" if error else "The dock no longer lists this account.")
+        return
+
+    info, error = dock_request(dock, "/api/register/info")
+    if error:
+        sys.exit(error)
+    print(f"""Terminal Dock on {info['host']}, run by the account {info['dockUser']}, asks to use {info['user']}'s tmux.
+
+Everyone who can sign in to that dock can then read your terminals, type in them and
+open your files. Its ssh key goes into ~/.ssh/authorized_keys, for connections from this
+machine only. `td unregister` takes it back.
+""")
+    if not options.yes and input("Allow it? [y/N] ").strip().lower() != "y":
+        sys.exit("Nothing changed.")
+    write_authorized([*without, f"{KEY_OPTIONS} {info['publicKey']}"])
+    result, error = dock_request(dock, "/api/register", "POST")
+    if error:
+        write_authorized(before)
+        hint = "\nOn macOS, System Settings > General > Sharing > Remote Login must allow this account." if sys.platform == "darwin" else ""
+        sys.exit(f"The dock could not get in, so nothing changed: {error}{hint}")
+    print(f"Done. {info['user']} is in the dock's Connect view, with {result['sessionCount']} tmux session{'' if result['sessionCount'] == 1 else 's'} now.")
+    if os.path.isdir(os.path.expanduser("~/.claude")) and not all(installed_hooks(read_settings()[0]).values()):
+        print("\nClaude Code tells the dock whether it is working or waiting through a hook:")
+        hooks_command(["hooks", "install"], options.yes)
+
+
 HOOK_EVENTS = ["UserPromptSubmit", "PreToolUse", "Notification", "Stop", "SessionEnd"]
 
 
-def hooks_command(args):
-    """Add (or remove) td-hook for every event in ~/.claude/settings.json."""
-    action = args[1] if len(args) > 1 else "status"
-    settings_file = os.path.expanduser("~/.claude/settings.json")
-    hook = shutil.which("td-hook") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "td-hook")
+SETTINGS_FILE = os.path.expanduser("~/.claude/settings.json")
+
+
+def read_settings():
     try:
-        with open(settings_file, encoding="utf-8") as handle:
+        with open(SETTINGS_FILE, encoding="utf-8") as handle:
             original = handle.read()
     except FileNotFoundError:
         original = "{}"
-    settings = json.loads(original or "{}")
+    return json.loads(original or "{}"), original
+
+
+def is_td_hook(entry):
+    return any(os.path.basename((item.get("command") or " ").split(" ")[0]) == "td-hook" for item in entry.get("hooks", []))
+
+
+def installed_hooks(settings):
+    return {event: any(is_td_hook(entry) for entry in settings.get("hooks", {}).get(event, [])) for event in HOOK_EVENTS}
+
+
+def hooks_command(args, confirmed=False):
+    """Add (or remove) td-hook for every event in ~/.claude/settings.json."""
+    action = args[1] if len(args) > 1 else "status"
+    settings_file = SETTINGS_FILE
+    hook = shutil.which("td-hook") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "td-hook")
+    settings, original = read_settings()
+    installed = installed_hooks(settings)
     hooks = settings.setdefault("hooks", {})
-    is_ours = lambda entry: any(os.path.basename(item.get("command", "").split()[0] if item.get("command") else "") == "td-hook" for item in entry.get("hooks", []))
-    installed = {event: any(is_ours(entry) for entry in hooks.get(event, [])) for event in HOOK_EVENTS}
     if action == "status":
         print(json.dumps({"settings": settings_file, "hook": hook, "installed": installed}))
         return
     if action not in ("install", "uninstall"):
         sys.exit("usage: td hooks install|uninstall|status")
     for event in HOOK_EVENTS:
-        entries = [entry for entry in hooks.get(event, []) if not is_ours(entry)]
+        entries = [entry for entry in hooks.get(event, []) if not is_td_hook(entry)]
         if action == "install":
             entries.append({"matcher": "*", "hooks": [{"type": "command", "command": hook}]} if event == "PreToolUse"
                            else {"hooks": [{"type": "command", "command": hook}]})
@@ -737,7 +861,7 @@ def hooks_command(args):
         return
     import difflib
     sys.stdout.writelines(difflib.unified_diff(original.splitlines(True), updated.splitlines(True), settings_file, settings_file + " (new)"))
-    if input(f"\n{action} td-hook in {settings_file}? [y/N] ").strip().lower() != "y":
+    if not confirmed and input(f"\n{action} td-hook in {settings_file}? [y/N] ").strip().lower() != "y":
         print("unchanged")
         return
     backup = f"{settings_file}.bak-td-{time.strftime('%Y%m%d%H%M%S')}"
@@ -864,7 +988,12 @@ def main():
     parser.add_argument("--force", action="store_true", help="send: allow an attached session")
     parser.add_argument("--raw", action="store_true", help="send: no [td from ...] prefix")
     parser.add_argument("--prefix", default="", help="send: use this prefix instead of [td from HOST:PANE] (Harbor)")
+    parser.add_argument("--dock", default="http://127.0.0.1:3040", help="register: the dock's address on this machine")
+    parser.add_argument("--yes", action="store_true", help="register: do not ask")
     options = parser.parse_args()
+    if options.args and options.args[0] in ("register", "unregister"):
+        register_command(options.args, options)
+        return
     hosts = load_hosts(options.hosts)
     aliases = {alias for alias, _ in hosts}
 

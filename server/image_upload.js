@@ -5,6 +5,7 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 const crypto = require("crypto");
 const { spawn } = require("child_process");
+const { sshArguments } = require("./helper_runner");
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
@@ -119,7 +120,7 @@ const UPLOAD_TTL_MS = 60 * 60 * 1000;
 
 function runSsh(target, command, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn("ssh", [target.sshTarget, command], { windowsHide: true });
+    const child = spawn("ssh", [...sshArguments(target), command], { windowsHide: true });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => {
@@ -161,7 +162,7 @@ print(json.dumps({"path": path, "fileUrl": "file://" + quote(path)}))
 `.trim();
 
 async function createDestination(target, uploadName) {
-  if (target.transport === "ssh") {
+  if (sshArguments(target)) {
     const envAssignments = [`KRD_UPLOAD_DATE=${shellQuote(getUploadDate())}`];
     if (process.env[IMAGE_UPLOAD_DIR_ENV]) {
       envAssignments.push(`${IMAGE_UPLOAD_DIR_ENV}=${shellQuote(process.env[IMAGE_UPLOAD_DIR_ENV])}`);
@@ -182,14 +183,14 @@ async function createDestination(target, uploadName) {
 }
 
 function appendToDestination(target, filePath, buffer) {
-  if (target.transport === "ssh") {
+  if (sshArguments(target)) {
     return runSsh(target, `cat >> ${shellQuote(filePath)}`, buffer);
   }
   return fsp.appendFile(filePath, buffer);
 }
 
 function removeDestination(target, filePath) {
-  if (target.transport === "ssh") {
+  if (sshArguments(target)) {
     return runSsh(target, `rm -f ${shellQuote(filePath)}`);
   }
   return fsp.rm(filePath, { force: true });

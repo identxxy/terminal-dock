@@ -224,7 +224,7 @@ function syncPreviewFrame() {
     return false;
   }
 
-  elements.previewTitle.textContent = target.name ? `${target.name} Browser` : "Browser";
+  elements.previewTitle.textContent = target?.id ? `${targetLabel(target)} Browser` : "Browser";
   elements.previewAddress.textContent = state.previewUrl;
   const key = `${target.id}|${state.previewUrl}`;
   const kept = previewFrames.get(key);
@@ -401,11 +401,11 @@ async function loadUrlPreview(rawUrl, options = {}) {
   // from the Reports list.
   if (isMobileViewport() && state.mobileScreen !== "browser") {
     setMobileScreen("browser");
-    setPreviewStatus(`Opening ${url} through ${target.name}...`, "neutral");
+    setPreviewStatus(`Opening ${url} through ${targetLabel(target)}...`, "neutral");
     return;
   }
   applyUiState();
-  setPreviewStatus(`Opening ${url} through ${target.name}...`, "neutral");
+  setPreviewStatus(`Opening ${url} through ${targetLabel(target)}...`, "neutral");
 }
 
 // A tab or window of its own; in the drawer after all when the browser blocks it.
@@ -555,7 +555,7 @@ async function recordReport(url, title = "") {
 
 function describeReport(report) {
   const target = state.targets.find((item) => item.id === report.targetId);
-  return `${target ? target.name : report.targetId} · ${report.url}`;
+  return `${target ? targetLabel(target) : report.targetId} · ${report.url}`;
 }
 
 function reportLabel(report) {

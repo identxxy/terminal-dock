@@ -1,7 +1,7 @@
 const fs = require("fs");
 const fsp = fs.promises;
 const path = require("path");
-const { normalizeTransport } = require("./helper_runner");
+const { sshArguments } = require("./helper_runner");
 const { isCssContentType, isHtmlContentType, parseProxyPath, rewriteCssResources, rewriteHtmlResources } = require("./url_proxy");
 const { filePathFromLocalFileUrl, parseByteRange } = require("./preview_access");
 const { sendBuffer, sendStream, sendText } = require("./http_utils");
@@ -129,9 +129,10 @@ function sendRangeNotSatisfiable(response, size, data) {
 
 // file:// on a local target is streamed straight from disk (ranges included)
 // instead of round-tripping through the helper. Returns false when the helper
-// should serve it instead: remote targets, directories, non-file URLs.
+// should serve it instead: remote targets, other accounts on this machine,
+// directories, non-file URLs.
 async function serveLocalFileResource(request, response, target, url, accessToken = "", options = {}) {
-  if (normalizeTransport(target.transport) !== "local") {
+  if (sshArguments(target)) {
     return false;
   }
 

@@ -21,6 +21,7 @@ function attachEvents() {
 
 async function bootAuthenticatedWorkspace() {
   await loadTargets();
+  refreshConnect().catch(() => {});
   renderPaneTree();
   loadLayouts({ adoptActive: true }).catch((error) => setStatus(error.message, "danger"));
   loadReports();

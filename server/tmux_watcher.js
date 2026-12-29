@@ -5,6 +5,7 @@
 // through the normal helper, which keeps rendering on one code path.
 const { spawn } = require("child_process");
 const { EventEmitter } = require("events");
+const { sshArguments } = require("./helper_runner");
 
 const FLUSH_DELAY_MS = 80;
 const IDLE_CLOSE_MS = 30000;
@@ -31,8 +32,9 @@ function shellQuote(value) {
 function controlClientArgv(target, description) {
   const tmux = description.tmuxBinary || "tmux";
   const args = ["-S", description.socket, "-C", "attach-session", "-r", "-t", description.sessionId];
-  if (target.transport === "ssh") {
-    return ["ssh", target.sshTarget, `exec ${shellQuote(tmux)} ${args.map(shellQuote).join(" ")}`];
+  const ssh = sshArguments(target);
+  if (ssh) {
+    return ["ssh", ...ssh, `exec ${shellQuote(tmux)} ${args.map(shellQuote).join(" ")}`];
   }
   return [tmux, ...args];
 }

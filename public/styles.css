@@ -659,7 +659,7 @@ button {
 }
 
 #sshSidebarView {
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
 #harborSidebarView {
@@ -2812,13 +2812,6 @@ textarea::-webkit-scrollbar-thumb:hover {
     background: var(--app-bg);
   }
 
-  #sshSidebarView {
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
-  }
-
   .mobile-only-button {
     display: inline-flex;
     align-items: center;
@@ -4502,13 +4495,76 @@ textarea::-webkit-scrollbar-thumb:hover {
   display: none;
 }
 
-/* The list, then the open form or free space, then the last message. */
-#targetForm {
-  grid-row: 3;
+/* The users, what adds or reaches more, and the open settings scroll together. */
+.connect-body {
+  display: grid;
+  align-content: start;
+  /* Taller than the view it scrolls; auto rows would squeeze the form instead. */
+  grid-auto-rows: max-content;
+  gap: 10px;
 }
 
-#targetStatus {
-  grid-row: 4;
+.connect-body .saved-targets,
+.connect-body .target-form {
+  overflow: visible;
+}
+
+.target-name em {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-style: normal;
+}
+
+.target-agents {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 10px;
+}
+
+.target-chip small.danger-text,
+.danger-text {
+  color: var(--danger);
+}
+
+.connect-more {
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.connect-more summary {
+  padding: 6px 0;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.connect-more p {
+  margin: 4px 0 8px;
+}
+
+.connect-count {
+  color: var(--muted);
+}
+
+.command-line {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--field-bg);
+}
+
+.command-line code {
+  width: 100%;
+  color: var(--text-strong);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
 }
 
 #targetStatus:empty {

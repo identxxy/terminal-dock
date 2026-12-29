@@ -27,6 +27,8 @@ async function fakeHost(t, rows, { command = "claude", screen = "", status = "bu
   const tmuxBinary = path.join(home, "tmux");
   await writeFile(tmuxBinary, `#!/bin/sh\ncase "$*" in *capture-pane*) cat "${home}/screen" ;; *) echo ${command} ;; esac\n`);
   await writeFile(path.join(home, "screen"), screen);
+  // The helper wants the socket to exist; without it, it would look for a real tmux server.
+  await writeFile(path.join(home, "sock"), "");
   await chmod(tmuxBinary, 0o755);
   const call = async (action, payload) => {
     const invocation = createHelperInvocation({ transport: "local", backend: "tmux", tmuxBinary }, action, { socket: path.join(home, "sock"), windowId: 3, ...payload }, SOURCE);

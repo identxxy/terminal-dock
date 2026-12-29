@@ -275,7 +275,7 @@ function setAuthState(authenticated, device = null) {
 function updateStatusBar() {
   const target = getSelectedTarget();
   const pane = state.flatWindows.find((window) => Number(window.id) === Number(state.selectedWindowId));
-  elements.statusTargetName.textContent = `Target: ${target ? target.name : "-"}`;
+  elements.statusTargetName.textContent = target?.transport === "ssh" ? `Host: ${targetLabel(target)}` : `User: ${targetLabel(target) || "-"}`;
   elements.statusSocketName.textContent = `Socket: ${state.selectedSocket || "auto"}`;
   elements.statusPaneName.textContent = pane ? `Pane: ${describePaneLocation(pane)}` : "Pane: -";
   elements.statusAutoRefresh.textContent = `Updates: ${isPrimaryLive() ? "live" : "polling"}`;

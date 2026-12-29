@@ -286,7 +286,7 @@ function updateSlotHead(paneId) {
   const viewer = secondaryViewers.get(paneId);
   const paneTitle = paneId === state.activePaneId ? selectedPane()?.title || "" : viewer?.title || treePane?.title || "";
   slot.querySelector(".pane-slot-title").textContent = [
-    target?.name || node.actor.targetId || "No target",
+    targetLabel(target) || node.actor.targetId || "No target",
     node.actor.windowId !== null ? `#${node.actor.windowId}` : "no pane",
     paneTitle,
     paneId !== state.activePaneId && viewer?.error ? `⚠ ${viewer.error}` : ""
@@ -529,10 +529,7 @@ async function bindSelectionToActor(actor) {
   const targetChanged = actor.targetId !== state.selectedTargetId;
   if (targetChanged) {
     state.selectedTargetId = actor.targetId;
-    state.editingTargetId = actor.targetId;
     clearSessionSelection();
-    const target = getSelectedTarget();
-    writeTargetForm(target);
     renderSavedTargets();
   }
   // Point the selection at this view before awaiting anything: a session or

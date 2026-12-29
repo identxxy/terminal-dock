@@ -1,4 +1,6 @@
 const { spawn } = require("child_process");
+const os = require("os");
+const path = require("path");
 
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\"'\"'`)}'`;
@@ -25,6 +27,45 @@ function normalizeBackend(value) {
   throw new Error(`Unsupported target backend: ${value}`);
 }
 
+// Another account on this machine is reached over ssh to loopback, which keeps the
+// accounts' permissions apart without sudo. The key is the dock's own: an account lets
+// the dock in by registering (server/routes/users.js), which authorizes that key, not
+// the dock user's personal one. The connection is shared: a busy pane is captured
+// several times a second.
+const DOCK_KEY_FILE = path.join(os.homedir(), ".ssh", "terminal-dock");
+const LOCAL_USER_SSH_OPTIONS = [
+  "-o", `IdentityFile=${DOCK_KEY_FILE}`,
+  "-o", "IdentitiesOnly=yes",
+  "-o", "BatchMode=yes",
+  "-o", "ConnectTimeout=6",
+  "-o", "StrictHostKeyChecking=accept-new",
+  "-o", "ControlMaster=auto",
+  "-o", "ControlPath=~/.ssh/td-%C",
+  "-o", "ControlPersist=60"
+];
+
+// The account a local target runs as, "" for the dock's own.
+function normalizeLocalUser(value) {
+  const user = String(value || "").trim();
+  if (user && !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(user)) {
+    throw new Error(`Invalid user name: ${user}`);
+  }
+  return user === os.userInfo().username ? "" : user;
+}
+
+// ssh arguments up to and including the destination, or null when the target's
+// commands run directly, as the dock's own user.
+function sshArguments(target) {
+  if (normalizeTransport(target.transport) === "ssh") {
+    if (!target.sshTarget) {
+      throw new Error("SSH target is required for SSH transport.");
+    }
+    return [target.sshTarget];
+  }
+  const user = normalizeLocalUser(target.user);
+  return user ? [...LOCAL_USER_SSH_OPTIONS, `${user}@127.0.0.1`] : null;
+}
+
 function createCommandPayload(target, payload) {
   return {
     ...payload,
@@ -37,11 +78,11 @@ function createCommandPayload(target, payload) {
 }
 
 function createHelperInvocation(target, action, payload, helperSource) {
-  const transport = normalizeTransport(target.transport);
+  const ssh = sshArguments(target);
   const commandPayload = createCommandPayload(target, payload);
   const encodedPayload = Buffer.from(JSON.stringify(commandPayload), "utf8").toString("base64");
 
-  if (transport === "local") {
+  if (!ssh) {
     // A new session may start the tmux server, which stays in its launcher's cgroup:
     // under a systemd service, restarting the dock would end it and every session.
     const ownScope = process.env.SYSTEMD_EXEC_PID === String(process.pid) && process.env.XDG_RUNTIME_DIR
@@ -54,15 +95,11 @@ function createHelperInvocation(target, action, payload, helperSource) {
     };
   }
 
-  if (!target.sshTarget) {
-    throw new Error("SSH target is required for SSH transport.");
-  }
-
   return {
     command: "ssh",
-    args: [target.sshTarget, `python3 - ${shellQuote(action)} ${shellQuote(encodedPayload)}`],
+    args: [...ssh, `python3 - ${shellQuote(action)} ${shellQuote(encodedPayload)}`],
     stdin: helperSource,
-    label: `ssh ${target.sshTarget}`
+    label: `ssh ${ssh.at(-1)}`
   };
 }
 
@@ -153,10 +190,23 @@ async function runHelperAction(target, action, payload, options = {}) {
   return parsed.data;
 }
 
+// Ends the shared connection to an account that is no longer in the dock, and with it
+// every watcher that still uses it.
+function closeSharedConnection(target) {
+  const ssh = normalizeTransport(target.transport) === "local" ? sshArguments(target) : null;
+  if (ssh) {
+    spawn("ssh", ["-O", "exit", ...ssh], { stdio: "ignore" }).on("error", () => {});
+  }
+}
+
 module.exports = {
+  DOCK_KEY_FILE,
+  closeSharedConnection,
   createHelperInvocation,
   normalizeBackend,
+  normalizeLocalUser,
   normalizeTransport,
   runHelperAction,
-  runInvocation
+  runInvocation,
+  sshArguments
 };

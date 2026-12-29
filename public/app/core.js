@@ -132,18 +132,6 @@ const LIVE_RECONNECT_MAX_MS = 60000;
 
 const ANSI_UTILS = window.KRDAnsiUtils;
 
-const DEFAULT_TARGET_FORM = {
-  name: "Local Kitty",
-  transport: "local",
-  backend: "kitty",
-  sshTarget: "",
-  kittyBinary: "kitty",
-  tmuxBinary: "tmux",
-  socketPattern: "/tmp/kitty.sock-*",
-  defaultSocket: "",
-  notes: ""
-};
-
 // The session tree keeps kitty's shape for every backend; only the names differ.
 // tmux: session -> OS window, window -> tab, pane -> pane. `features` is what
 // the UI shows for a backend; which helper actions a backend implements is the
@@ -160,8 +148,6 @@ const BACKEND_DEFAULTS = {
     socketPattern: "/tmp/kitty.sock-*",
     socketPlaceholder: "/tmp/kitty.sock-*",
     defaultSocketPlaceholder: "/tmp/kitty.sock-11305",
-    sectionTitle: "Kitty Remote Control",
-    sectionHint: "kitty @",
     labels: {
       osWindow: "OS Window",
       tab: "Tab",
@@ -175,8 +161,6 @@ const BACKEND_DEFAULTS = {
     socketPattern: "",
     socketPlaceholder: "auto: $TMUX_TMPDIR/tmux-UID/*",
     defaultSocketPlaceholder: "/tmp/tmux-1000/default",
-    sectionTitle: "tmux Server",
-    sectionHint: "tmux -S",
     labels: {
       osWindow: "Session",
       tab: "Window",
@@ -190,8 +174,6 @@ const BACKEND_DEFAULTS = {
     socketPattern: "",
     socketPlaceholder: "ignored",
     defaultSocketPlaceholder: "ignored",
-    sectionTitle: "Mock Backend",
-    sectionHint: "canned data, no terminal",
     labels: {
       osWindow: "Session",
       tab: "Window",
@@ -206,6 +188,8 @@ const BACKEND_DEFAULTS = {
 const state = {
   authenticated: false,
   authDevice: null,
+  // The machine this dock runs on: { name, user, registerCommand }.
+  host: { name: "", user: "", registerCommand: "" },
   targets: [],
   selectedTargetId: "",
   editingTargetId: "",
@@ -337,7 +321,6 @@ const elements = {
   saveTargetBtn: document.querySelector("#saveTargetBtn"),
   testTargetBtn: document.querySelector("#testTargetBtn"),
   connectTargetBtn: document.querySelector("#connectTargetBtn"),
-  newTargetBtn: document.querySelector("#newTargetBtn"),
   cancelTargetBtn: document.querySelector("#cancelTargetBtn"),
   appMenu: document.querySelector("#appMenu"),
   appMenuBtn: document.querySelector("#appMenuBtn"),
@@ -354,8 +337,18 @@ const elements = {
   resizeLabel: document.querySelector("#resizeLabel"),
   targetHealth: document.querySelector("#targetHealth"),
   targetStatus: document.querySelector("#targetStatus"),
+  connectSummary: document.querySelector("#connectSummary"),
+  hostNames: document.querySelectorAll(".host-name"),
   savedTargets: document.querySelector("#savedTargets"),
-  targetTransport: document.querySelector("#targetTransport"),
+  registerSection: document.querySelector("#registerSection"),
+  registerCommand: document.querySelector("#registerCommand"),
+  copyRegisterBtn: document.querySelector("#copyRegisterBtn"),
+  addKittyBtn: document.querySelector("#addKittyBtn"),
+  otherHostsSection: document.querySelector("#otherHostsSection"),
+  otherHostsCount: document.querySelector("#otherHostsCount"),
+  otherTargets: document.querySelector("#otherTargets"),
+  targetFormTitle: document.querySelector("#targetFormTitle"),
+  removeTargetBtn: document.querySelector("#removeTargetBtn"),
   socketSelect: document.querySelector("#socketSelect"),
   sessionSummary: document.querySelector("#sessionSummary"),
   sessionTree: document.querySelector("#sessionTree"),
@@ -433,10 +426,10 @@ const elements = {
   statusPaneName: document.querySelector("#statusPaneName"),
   statusAutoRefresh: document.querySelector("#statusAutoRefresh"),
   targetName: document.querySelector("#targetName"),
+  targetNameField: document.querySelector("#targetNameField"),
   targetSsh: document.querySelector("#targetSsh"),
+  targetSshField: document.querySelector("#targetSshField"),
   targetBackend: document.querySelector("#targetBackend"),
-  targetBackendSectionTitle: document.querySelector("#targetBackendSectionTitle"),
-  targetBackendSectionHint: document.querySelector("#targetBackendSectionHint"),
   targetKittyBinary: document.querySelector("#targetKittyBinary"),
   targetKittyBinaryField: document.querySelector("#targetKittyBinaryField"),
   targetTmuxBinary: document.querySelector("#targetTmuxBinary"),
@@ -615,6 +608,15 @@ function describePaneLocation(pane) {
   const osWindowName = pane.osWindowTitle || `#${pane.osWindowId}`;
   const tabName = pane.osWindowTitle ? pane.tabTitle || `#${pane.tabId}` : `#${pane.tabId}`;
   return `${labels.osWindow} ${osWindowName} / ${labels.tab} ${tabName} / #${pane.id}`;
+}
+
+// What a target is called: the user whose terminals it holds, or the name given to an ssh host.
+function targetLabel(target) {
+  if (!target || target.transport === "ssh") {
+    return target?.name || "";
+  }
+  const user = target.user || state.host.user || target.name;
+  return target.backend === "tmux" ? user : `${user} · ${target.backend}`;
 }
 
 function getEditingTarget() {

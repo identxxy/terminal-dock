@@ -17,6 +17,7 @@ function usageLevel(fraction, warn, danger) {
 
 function renderHostStats(data) {
   const targets = [elements.hostStats, elements.sessionsHostStats];
+  const isSsh = getSelectedTarget()?.transport === "ssh";
   if (!data || !data.memTotal) {
     targets.forEach((element) => {
       element.hidden = true;
@@ -29,7 +30,6 @@ function renderHostStats(data) {
     ? "danger"
     : usageLevel(memUsed, 0.85, 0.95) || usageLevel(diskUsed, 0.9, 0.97);
   const html = `
-    <span class="host-stats-host">${escapeHtml(data.host)}</span>
     <span class="host-stats-item ${usageLevel(memUsed, 0.85, 0.95)}">mem ${formatGiB(data.memTotal - data.memAvailable)}/${formatGiB(data.memTotal)}G</span>
     <span class="host-stats-item ${usageLevel(diskUsed, 0.9, 0.97)}">disk ${Math.round(diskUsed * 100)}%</span>
   `;
@@ -37,7 +37,9 @@ function renderHostStats(data) {
   const title = `${data.host}\nMemory: ${formatGiB(data.memAvailable)} GiB available of ${formatGiB(data.memTotal)} GiB\n` +
     `Disk ${data.diskPath}: ${formatGiB(data.diskFree)} GiB free of ${formatGiB(data.diskTotal)} GiB\nChecked ${checked}`;
   targets.forEach((element) => {
-    element.innerHTML = html;
+    // The top bar already names the dock's own machine.
+    const name = isSsh ? data.host : element === elements.hostStats ? "" : state.host.name;
+    element.innerHTML = `${name ? `<span class="host-stats-host">${escapeHtml(name)}</span>` : ""}${html}`;
     element.title = title;
     element.dataset.level = level;
     element.hidden = false;

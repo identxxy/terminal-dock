@@ -110,3 +110,13 @@ test("helper output split inside a multibyte character decodes intact", async ()
   assert.equal(data.text, "─".repeat(5) + "中文");
   assert.doesNotMatch(data.text, /�/);
 });
+
+test("another local account is reached over ssh to loopback", () => {
+  const target = { transport: "local", backend: "tmux", user: "other-user" };
+  const invocation = createHelperInvocation(target, "list_sessions", {}, "helper source");
+  assert.equal(invocation.command, "ssh");
+  assert.equal(invocation.args.at(-2), "other-user@127.0.0.1");
+  assert.match(invocation.args.at(-1), /^python3 - 'list_sessions' '/);
+  assert.equal(runner.sshArguments({ transport: "local" }), null);
+  assert.throws(() => runner.sshArguments({ transport: "local", user: "a b" }), /Invalid user name/);
+});

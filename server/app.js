@@ -1,10 +1,12 @@
 const http = require("http");
 const net = require("net");
+const os = require("os");
 const fsp = require("fs").promises;
 const path = require("path");
 const { URL } = require("url");
 const { authenticateSession, createAuthManager, isHolderSignedIn } = require("./auth");
-const { runHelperAction } = require("./helper_runner");
+const { DOCK_KEY_FILE, runHelperAction } = require("./helper_runner");
+const { peerUid, userName } = require("./local_peer");
 const { WatcherRegistry } = require("./tmux_watcher");
 const { createLayoutStore } = require("./layouts");
 const { createReportStore } = require("./reports");
@@ -34,10 +36,21 @@ const TAILNET_HOLDER = "tailnet";
 const UPGRADE_RECHECK_MS = 15 * 1000;
 const OWN_FETCH_SITES = new Set(["same-origin", "none"]);
 
-function tailnetIdentity(config, request) {
+// Other accounts on this machine can connect to these ports too and send any header, so
+// a connection from the machine itself counts only when the dock's own account opened
+// it, or on the trusted port tailscaled, which runs as root.
+async function isTrustedPeer(config, socket) {
+  if (!LOOPBACK_ADDRESSES.has(socket.remoteAddress) && socket.remoteAddress !== socket.localAddress) {
+    return true;
+  }
+  const uid = await config.peerUid(socket);
+  return uid === process.getuid?.() || (uid === 0 && socket.localPort === config.trustedPort);
+}
+
+async function tailnetIdentity(config, request) {
   const login = request.headers["tailscale-user-login"];
   if (!config.trustedPort || request.socket.localPort !== config.trustedPort || !login
-    || !OWN_FETCH_SITES.has(request.headers["sec-fetch-site"])) {
+    || !OWN_FETCH_SITES.has(request.headers["sec-fetch-site"]) || !(await isTrustedPeer(config, request.socket))) {
     return null;
   }
   return { device: { id: "tailnet", label: `tailnet: ${login}` }, holder: TAILNET_HOLDER };
@@ -72,6 +85,15 @@ function directHolder(config, request) {
   return "";
 }
 
+// A command run on this machine, such as `td register`: over loopback, not through a
+// tunnel, and not sent by a page in a browser.
+function isLocalCommand(config, request) {
+  const { headers, socket } = request;
+  const hostname = (headers.host || "").toLowerCase().replace(/:\d+$/, "");
+  return LOOPBACK_ADDRESSES.has(socket.remoteAddress) && LOOPBACK_NAMES.includes(hostname) && socket.localPort !== config.trustedPort
+    && !Object.keys(headers).some((name) => PROXY_HEADERS.test(name) || ["origin", "referer", "sec-fetch-site"].includes(name));
+}
+
 // Browsers send no Sec-Fetch-Site to a plain http:// name. The Referer then has to be a
 // page of the dock: other sites cannot fake it, and the helper that follows a previewed
 // page's redirect here sends none.
@@ -84,12 +106,23 @@ function isOwnPage(request) {
   return String(referer || "").startsWith(`http://${host}/`) && (!origin || origin === `http://${host}`);
 }
 
-function directIdentity(config, request) {
+async function directIdentity(config, request) {
   const holder = directHolder(config, request);
-  if (!holder || !isOwnPage(request)) {
+  if (!holder || !isOwnPage(request) || !(await isTrustedPeer(config, request.socket))) {
     return null;
   }
   return { device: { id: holder, label: holder === "local" ? "localhost" : `tailnet: ${request.socket.remoteAddress}` }, holder };
+}
+
+// This machine as the page names it. The name is the one td uses: the `local` line of
+// its hosts file, else the host name.
+async function describeHost(config) {
+  const hosts = await fsp.readFile(path.join(os.homedir(), ".config", "td", "hosts"), "utf8").catch(() => "");
+  return {
+    name: (hosts.match(/^\s*local[ \t]+(\S.*?)\s*$/m) || [])[1] || os.hostname().split(".")[0],
+    user: os.userInfo().username,
+    registerCommand: `curl -fsS http://127.0.0.1:${config.port}/api/register | sh`
+  };
 }
 
 // Everything the routes need, built once per server. Tests pass their own
@@ -105,7 +138,9 @@ async function createContext(options = {}) {
     clientDebugLogFile: path.join(tmpDir, "client-debug.log"),
     trustedPort: Number(options.trustedPort || 0),
     localLogin: Boolean(options.localLogin),
-    tailscaleNames: options.tailscaleNames || []
+    tailscaleNames: options.tailscaleNames || [],
+    peerUid: options.peerUid || peerUid,
+    dockKeyFile: options.dockKeyFile || DOCK_KEY_FILE
   };
   const authManager = createAuthManager(options.authFile || path.join(dataDir, "auth.json"));
   const targetStore = createTargetStore(path.join(dataDir, "targets.json"));
@@ -118,10 +153,10 @@ async function createContext(options = {}) {
   const previewAccess = createPreviewAccess({ ttlMs: options.previewAccessTtlMs });
   const isHolderActive = async (request, holder) => {
     if (holder === TAILNET_HOLDER) {
-      return Boolean(config.trustedPort) && request.socket.localPort === config.trustedPort;
+      return Boolean(config.trustedPort) && request.socket.localPort === config.trustedPort && isTrustedPeer(config, request.socket);
     }
     if (holder === "local" || holder === "tailnet-direct") {
-      return directHolder(config, request) === holder;
+      return directHolder(config, request) === holder && isTrustedPeer(config, request.socket);
     }
     return Boolean(holder) && isHolderSignedIn(authManager, holder);
   };
@@ -129,7 +164,13 @@ async function createContext(options = {}) {
   return {
     config,
     authManager,
-    authenticate: (request) => tailnetIdentity(config, request) || directIdentity(config, request) || authenticateSession(authManager, request.headers.cookie || ""),
+    describeHost: () => describeHost(config),
+    // The account that runs a command on this machine, or "" when it cannot be told.
+    localCommandUser: async (request) => {
+      const uid = isLocalCommand(config, request) ? await config.peerUid(request.socket) : null;
+      return uid === null ? "" : (options.userName || userName)(uid);
+    },
+    authenticate: async (request) => await tailnetIdentity(config, request) || await directIdentity(config, request) || authenticateSession(authManager, request.headers.cookie || ""),
     targetStore,
     layoutStore: createLayoutStore(path.join(dataDir, "layouts.json")),
     projectStore: createProjectStore(path.join(dataDir, "projects.json")),

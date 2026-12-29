@@ -56,7 +56,7 @@ Conventions that matter:
 ## Expected workflow
 
 1. Start the local server from this directory.
-2. Use the seeded `Local Kitty` target for same-machine kitty, or create an SSH target in Connect.
+2. A new dock shows the tmux of the account it runs as; the machine's other users add themselves with `td register` (`server/routes/users.js`).
 3. Local targets call the Python helper directly; SSH targets stream the helper to the target host.
    Each target also has a `backend` (`kitty` or `tmux`). tmux pane ids start at `%0`, so ids must be checked with `hasSelectedWindow()` / `!== null`, never for truthiness.
 4. `Enter` in the composer:

@@ -23,6 +23,10 @@ async function withApp(run, options = {}) {
     helperSource: "",
     listPanes: options.listPanes,
     trustedPort: options.trustedPort,
+    localLogin: options.localLogin,
+    peerUid: options.peerUid,
+    userName: options.userName,
+    dockKeyFile: path.join(dir, "dock-key"),
     // The stub answers with contract-shaped results, checked on the way out so
     // these tests cannot pass on data the real helper would never send.
     runHelper: async (target, action, payload) => {
@@ -62,7 +66,7 @@ async function withApp(run, options = {}) {
       body: init.body === undefined ? undefined : JSON.stringify(init.body)
     });
   try {
-    await run({ base, api, calls, dir, setScreen: (text) => { screenText = text; } });
+    await run({ app, base, api, calls, dir, setScreen: (text) => { screenText = text; } });
   } finally {
     await app.close();
     await rm(dir, { recursive: true, force: true });
@@ -93,7 +97,8 @@ test("pane routes validate their body and forward one helper action", async () =
     const call = calls.find((item) => item.action === "send_key");
     assert.deepEqual(call.payload, { socket: "", windowId: 0, key: "ctrl+x", keys: ["ctrl+x", "ctrl+s"], repeat: 5 });
 
-    const zoom = await api("/api/toggle-zoom", { method: "POST", body: { targetId: "local", windowId: 0 } });
+    await api("/api/targets", { method: "POST", body: { id: "kitty", name: "kitty", backend: "kitty" } });
+    const zoom = await api("/api/toggle-zoom", { method: "POST", body: { targetId: "kitty", windowId: 0 } });
     assert.equal(zoom.status, 400);
     assert.match((await zoom.json()).error, /toggle_zoom is not supported by kitty targets/);
   });
@@ -263,7 +268,8 @@ test("a mock target round-trips sessions, screen and input through the real help
     assert.equal((await (await api("/api/conversation/item?targetId=mock&windowId=0&session=mock&at=100")).json()).blocks[0].type, "input");
     assert.equal((await (await api("/api/conversation/prompts?targetId=mock&windowId=0")).json()).prompts.length, 1);
     assert.equal((await api("/api/conversation?targetId=mock&windowId=0&before=-1")).ok, false);
-    assert.equal((await (await api("/api/conversation?targetId=local&windowId=0")).json()).available, false, "a kitty target has none");
+    await api("/api/targets", { method: "POST", body: { id: "kitty", name: "kitty", backend: "kitty" } });
+    assert.equal((await (await api("/api/conversation?targetId=kitty&windowId=0")).json()).available, false, "a kitty target has none");
   } finally {
     await app.close();
     await rm(dir, { recursive: true, force: true });
@@ -282,16 +288,16 @@ test("projects join the record with live panes and map members to dock targets",
     assert.equal(project.members.length, 1);
     assert.deepEqual(
       { state: project.members[0].state, title: project.members[0].title, session: project.members[0].session, dock: project.members[0].dock },
-      { state: "live", title: "✳ eval", session: "eval", dock: { targetId: "t", windowId: 7 } }
+      { state: "live", title: "✳ eval", session: "eval", dock: { targetId: "local", windowId: 7 } }
     );
     assert.equal(project.members[0].agent, "waiting");
     const { agents } = await (await api("/api/projects")).json();
-    assert.deepEqual(agents, [{ targetId: "t", windowId: 7, status: "waiting" }]);
+    assert.deepEqual(agents, [{ targetId: "local", windowId: 7, status: "waiting" }]);
     assert.equal(project.roadmap, null);
     assert.equal((await api("/api/projects", { method: "POST", body: { name: "Demo", roadmap: "local:/not-a-url" } })).status, 400);
     await api("/api/projects", { method: "POST", body: { name: "Demo", roadmap: "local:file:///r/demo/index.html" } });
     const roadmap = (await (await api("/api/projects")).json()).projects[0].roadmap;
-    assert.deepEqual(roadmap, { url: "file:///r/demo/index.html", targetId: "t", pending: 2 });
+    assert.deepEqual(roadmap, { url: "file:///r/demo/index.html", targetId: "local", pending: 2 });
     assert.equal(calls.at(-1).payload.url, "file:///r/demo/data.js");
     hosts[0].sessions[0].name = "other";
     assert.equal((await (await api("/api/projects")).json()).projects[0].members[0].state, "stale");
@@ -376,4 +382,67 @@ test("a file is closed when the client breaks off its download", { skip: !exists
     }
     assert.equal(openFiles(), 0);
   });
+});
+
+test("logins without a token are refused to the machine's other accounts", async () => {
+  const trustedPort = await freePort();
+  let uid = process.getuid();
+  await withApp(async ({ base, calls }) => {
+    const trusted = `http://127.0.0.1:${trustedPort}`;
+    const status = async (root, headers) => (await fetch(`${root}/api/targets`, { headers: { ...headers, "Sec-Fetch-Site": "same-origin", Connection: "close" } })).status;
+    const login = { "Tailscale-User-Login": "me@example.com" };
+    assert.deepEqual([await status(trusted, login), await status(base)], [200, 200], "the dock's own account");
+    uid = 0;
+    assert.deepEqual([await status(trusted, login), await status(base)], [200, 401], "root: tailscaled on the trusted port");
+    for (uid of [process.getuid() + 1, null]) {
+      assert.deepEqual([await status(trusted, login), await status(base)], [401, 401], `uid ${uid}`);
+    }
+    assert.equal(calls.length, 0);
+  }, { trustedPort, localLogin: true, peerUid: async () => uid });
+});
+
+test("a user of the machine registers itself, and nobody else can", async () => {
+  let uid = 4242;
+  await withApp(async ({ base, api, calls }) => {
+    const register = (route, method = "GET", headers = {}) => fetch(`${base}${route}`, { method, headers: { ...headers, Connection: "close" }, body: method === "POST" ? "{}" : undefined });
+    const users = async () => (await (await api("/api/targets")).json()).targets.map((target) => target.user);
+
+    const info = await (await register("/api/register/info")).json();
+    assert.equal(info.user, "other-user");
+    assert.equal(info.dockUser, os.userInfo().username);
+    assert.match(info.publicKey, /^ssh-ed25519 \S+ terminal-dock:/);
+    assert.equal((await (await register("/api/register/info")).json()).publicKey, info.publicKey, "the dock keeps its key");
+    assert.match(await (await register("/api/register")).text(), /^#!\/bin\/sh[\s\S]*td" register --dock/);
+    assert.match(await (await register("/api/register/td")).text(), /^#!\/usr\/bin\/env python3/);
+
+    // A page in a browser, a tunnel, and an account that cannot be told.
+    for (const headers of [{ Origin: "https://evil.example" }, { "Sec-Fetch-Site": "same-origin" }, { "Cf-Connecting-Ip": "1.2.3.4" }]) {
+      assert.equal((await register("/api/register", "POST", headers)).status, 403, JSON.stringify(headers));
+    }
+    uid = null;
+    assert.equal((await register("/api/register", "POST")).status, 403);
+    uid = process.getuid();
+    assert.equal((await register("/api/register", "POST")).status, 400, "the dock's own account is there already");
+    assert.deepEqual(await users(), [""]);
+
+    uid = 4242;
+    assert.equal((await register("/api/register", "POST")).status, 200);
+    assert.equal((await register("/api/register", "POST")).status, 200, "again");
+    assert.deepEqual(await users(), ["", "other-user"]);
+    assert.equal(calls.filter((call) => call.action === "test").length, 2, "listed only after the dock got in");
+
+    assert.equal((await (await register("/api/unregister", "POST")).json()).removed, 1);
+    assert.deepEqual(await users(), [""]);
+    assert.equal((await api("/api/targets/delete", { method: "POST", body: { targetId: "local" } })).status, 400, "the dock keeps its own account");
+  }, { peerUid: async () => uid, userName: async (id) => id === process.getuid() ? os.userInfo().username : "other-user" });
+});
+
+test("a user the dock cannot reach is not listed", async () => {
+  await withApp(async ({ base, api, app }) => {
+    app.context.runHelper = async () => { throw new Error("other-user@127.0.0.1: Permission denied (publickey)."); };
+    const refused = await fetch(`${base}/api/register`, { method: "POST", body: "{}" });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json()).error, /Permission denied/);
+    assert.equal((await (await api("/api/targets")).json()).targets.length, 1);
+  }, { peerUid: async () => 4242, userName: async () => "other-user" });
 });

@@ -1,3 +1,4 @@
+const { closeSharedConnection } = require("../helper_runner");
 const { parseRequestBody, sendJson } = require("../http_utils");
 
 const HOST_STATS_TTL_MS = 30 * 1000;
@@ -8,7 +9,7 @@ module.exports = () => [
     method: "GET",
     path: "/api/targets",
     auth: "session",
-    handler: async (ctx, request, response) => sendJson(response, 200, await ctx.targetStore.read())
+    handler: async (ctx, request, response) => sendJson(response, 200, { ...(await ctx.targetStore.read()), host: await ctx.describeHost() })
   },
   {
     method: "POST",
@@ -26,6 +27,17 @@ module.exports = () => [
     handler: async (ctx, request, response) => {
       const body = await parseRequestBody(request);
       await ctx.targetStore.select(body.targetId);
+      sendJson(response, 200, { ok: true });
+    }
+  },
+  {
+    method: "POST",
+    path: "/api/targets/delete",
+    auth: "session",
+    handler: async (ctx, request, response) => {
+      const id = String((await parseRequestBody(request)).targetId || "");
+      const removed = await ctx.targetStore.remove((target) => target.id === id);
+      removed.forEach(closeSharedConnection);
       sendJson(response, 200, { ok: true });
     }
   },
